@@ -253,6 +253,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 6"/></svg>',
   training:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/></svg>',
+  chevron:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
 };
 
 const NAV = [
@@ -1185,16 +1187,33 @@ function weekCard(plan, week, i) {
   </article>`;
 }
 
+function planItem(plan) {
+  const open = plan.id === state.trainingPlanId;
+  const weeks = (plan.weeks || []).length;
+  return `<article class="plan-item ${open ? "active" : ""}">
+    <div class="plan-head">
+      <button class="plan-pick" data-action="training-select" data-id="${plan.id}" aria-expanded="${open}" title="${open ? "Einklappen" : "Aufklappen"}">
+        <span class="plan-caret" aria-hidden="true">${ICONS.chevron}</span>
+        <span class="plan-label">
+          <strong>${esc(plan.name)}</strong>
+          <span class="muted small"><i class="sport-dot" style="background:${sportMeta(plan.sport).color}"></i>${sportMeta(plan.sport).label} · ${plural(weeks, "Woche", "Wochen")}</span>
+        </span>
+      </button>
+      <div class="row-actions">
+        <button class="icon-btn" data-action="training-edit" data-id="${plan.id}" title="Bearbeiten">✎</button>
+        <button class="icon-btn danger" data-action="training-delete" data-id="${plan.id}" title="Löschen">✕</button>
+      </div>
+    </div>
+    ${open ? `<div class="plan-body">${planDetail(plan)}</div>` : ""}
+  </article>`;
+}
+
 function planDetail(plan) {
   const totals = planTotals(plan);
   const weeks = plan.weeks || [];
-  return `<div class="card-head">
-      <h2>${esc(plan.name)} <span class="chip"><i style="background:${sportMeta(plan.sport).color}"></i>${sportMeta(plan.sport).label}</span></h2>
-      <div class="head-actions">
-        <button class="btn small" data-action="session-new" data-id="${plan.id}">Einzeltraining</button>
-        <button class="btn small" data-action="training-edit" data-id="${plan.id}">Bearbeiten</button>
-        <button class="btn btn-primary small" data-action="week-new" data-id="${plan.id}">+ Woche</button>
-      </div>
+  return `<div class="plan-tools">
+      <button class="btn small" data-action="session-new" data-id="${plan.id}">Einzeltraining</button>
+      <button class="btn btn-primary small" data-action="week-new" data-id="${plan.id}">+ Woche</button>
     </div>
     ${plan.notes ? `<p class="muted small plan-notes">${esc(plan.notes)}</p>` : ""}
     <div class="plan-facts">
@@ -1278,10 +1297,7 @@ async function renderTraining() {
   state.trainingPlans = plans;
   state.trainingSessions = sessions;
   state.targets = targets;
-  if (!plans.some((p) => p.id === state.trainingPlanId)) {
-    state.trainingPlanId = plans.length ? plans[0].id : null;
-  }
-  const active = plans.find((p) => p.id === state.trainingPlanId) || null;
+  if (!plans.some((p) => p.id === state.trainingPlanId)) state.trainingPlanId = null;
   const totalWeeks = plans.reduce((n, p) => n + (p.weeks || []).length, 0);
   const view = document.getElementById("view");
 
@@ -1299,25 +1315,8 @@ async function renderTraining() {
         ? `<section class="card">${empty("Noch kein Trainingsplan angelegt. Starte mit „+ Trainingsplan“.")}</section>`
         : `<section class="card">
             <div class="card-head"><h2>Deine Pläne</h2><span class="count">${plans.length}</span></div>
-            <div class="plan-strip">
-              ${plans
-                .map(
-                  (p) => `<div class="plan-item ${p.id === state.trainingPlanId ? "active" : ""}">
-                    <button class="plan-pick" data-action="training-select" data-id="${p.id}">
-                      <strong>${esc(p.name)}</strong>
-                      <span class="muted small"><i class="sport-dot" style="background:${sportMeta(p.sport).color}"></i>${sportMeta(p.sport).label} · ${plural((p.weeks || []).length, "Woche", "Wochen")}</span>
-                    </button>
-                    <div class="row-actions">
-                      <button class="icon-btn" data-action="training-edit" data-id="${p.id}" title="Bearbeiten">✎</button>
-                      <button class="icon-btn danger" data-action="training-delete" data-id="${p.id}" title="Löschen">✕</button>
-                    </div>
-                  </div>`,
-                )
-                .join("")}
-            </div>
-          </section>
-          <section class="card plan-detail">
-            ${active ? planDetail(active) : empty("Wähle einen Plan.")}
+            <p class="muted small plan-hint">Plan antippen zum Aufklappen – Wochen und Einheiten bleiben eingeklappt.</p>
+            <div class="plan-strip">${plans.map(planItem).join("")}</div>
           </section>`
     }
     <section class="card">
@@ -1439,12 +1438,24 @@ function openWeekDialog(week = null, planId = null) {
             `<option value="${value}" ${w.phase === value ? "selected" : ""}>${meta.label}</option>`,
         )
         .join("")}</select></label>
-      <label class="full">Schwerpunkt (optional)<input name="focus" maxlength="160" value="${esc(w.focus || "")}" placeholder="z. B. Umfang aufbauen, lange Läufe"></label>`,
+      <label class="full">Schwerpunkt (optional)<input name="focus" maxlength="160" value="${esc(w.focus || "")}" placeholder="z. B. Umfang aufbauen, lange Läufe"></label>
+      ${week ? "" : `<label class="check-row"><input type="checkbox" name="for_all"> Gleich in allen Plänen anlegen</label>`}`,
     submit: async (fd) => {
       const payload = { phase: fd.get("phase"), focus: fd.get("focus") };
-      if (week) await send(`/weeks/${week.id}`, "PATCH", payload);
-      else await send(`/training/${planId}/weeks`, "POST", payload);
-      toast(week ? "Woche aktualisiert" : "Woche hinzugefügt");
+      if (week) {
+        await send(`/weeks/${week.id}`, "PATCH", payload);
+        toast("Woche aktualisiert");
+      } else {
+        await send(`/training/${planId}/weeks`, "POST", payload);
+        if (fd.get("for_all")) {
+          const plans = state.trainingPlans.length ? state.trainingPlans : await api("/training");
+          const others = plans.filter((p) => p.id !== Number(planId));
+          for (const p of others) await send(`/training/${p.id}/weeks`, "POST", payload);
+          toast(others.length ? `Woche in ${others.length + 1} Plänen angelegt` : "Woche hinzugefügt");
+        } else {
+          toast("Woche hinzugefügt");
+        }
+      }
       await renderView();
     },
   });
@@ -2685,7 +2696,7 @@ document.addEventListener("click", async (e) => {
         break;
 
       case "training-select":
-        state.trainingPlanId = id;
+        state.trainingPlanId = state.trainingPlanId === id ? null : id;
         await renderView();
         break;
 
