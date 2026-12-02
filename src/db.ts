@@ -243,7 +243,8 @@ CREATE INDEX IF NOT EXISTS idx_sessions_date ON training_sessions(date);
 
 CREATE TABLE IF NOT EXISTS training_weeks (
   id SERIAL PRIMARY KEY,
-  plan_id INTEGER NOT NULL REFERENCES training_plans(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  plan_id INTEGER REFERENCES training_plans(id) ON DELETE SET NULL,
   phase TEXT NOT NULL DEFAULT 'basis',
   focus TEXT NOT NULL DEFAULT '',
   position INTEGER NOT NULL DEFAULT 0,
@@ -251,10 +252,12 @@ CREATE TABLE IF NOT EXISTS training_weeks (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_training_weeks_plan ON training_weeks(plan_id);
+CREATE INDEX IF NOT EXISTS idx_training_weeks_user ON training_weeks(user_id);
 
 CREATE TABLE IF NOT EXISTS training_workouts (
   id SERIAL PRIMARY KEY,
   week_id INTEGER NOT NULL REFERENCES training_weeks(id) ON DELETE CASCADE,
+  plan_id INTEGER REFERENCES training_plans(id) ON DELETE SET NULL,
   day INTEGER NOT NULL DEFAULT 0,
   sport TEXT NOT NULL DEFAULT 'kraft',
   title TEXT NOT NULL,
@@ -300,6 +303,20 @@ CREATE TABLE IF NOT EXISTS training_targets (
 );
 `;
 
+/**
+ * Idempotente Nachrüstung für bestehende Datenbanken: Wochen gehören jetzt dem
+ * Nutzer (planübergreifend), Einheiten tragen ihren Trainingsplan selbst.
+ */
+const MIGRATIONS = `
+ALTER TABLE training_weeks ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE training_weeks ALTER COLUMN plan_id DROP NOT NULL;
+UPDATE training_weeks w SET user_id = p.user_id FROM training_plans p
+  WHERE p.id = w.plan_id AND w.user_id IS NULL;
+ALTER TABLE training_workouts ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES training_plans(id) ON DELETE SET NULL;
+UPDATE training_workouts w SET plan_id = wk.plan_id FROM training_weeks wk
+  WHERE wk.id = w.week_id AND w.plan_id IS NULL;
+`;
+
 let schemaReady: Promise<void> | null = null;
 
 async function initSchema() {
@@ -307,6 +324,7 @@ async function initSchema() {
     // Nur eine Instanz darf das Schema gleichzeitig anlegen.
     await db.exec("SELECT pg_advisory_xact_lock(727274)");
     await db.exec(SCHEMA);
+    await db.exec(MIGRATIONS);
     await db
       .query(
         "INSERT INTO app_meta (key, value) VALUES ('schema_version', '1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",

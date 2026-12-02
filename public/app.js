@@ -285,6 +285,7 @@ const state = {
   entries: { events: [], tasks: [], plans: [], goals: [], training: [], exercises: [], weeks: [], workouts: [], segments: [], targets: [], sessions: [] },
   trainingPlanId: null,
   trainingPlans: [],
+  trainingWeeks: [],
   trainingSessions: [],
   targets: [],
   adminUsers: [],
@@ -943,45 +944,42 @@ function weekTotals(week) {
 }
 
 function planTotals(plan) {
-  let minutes = 0;
-  let km = 0;
-  for (const w of plan.weeks || []) {
-    const t = weekTotals(w);
-    minutes += t.minutes;
-    km += t.km;
-  }
-  return { weeks: (plan.weeks || []).length, minutes, km };
+  const exercises = (plan.exercises || []).length;
+  const workouts = state.trainingWeeks.reduce(
+    (n, w) => n + (w.workouts || []).filter((x) => x.plan_id === plan.id).length,
+    0,
+  );
+  return { exercises, workouts };
 }
 
-function weekStartDate(plan, week) {
-  return plan.start_date ? addDaysISO(plan.start_date, (week.position - 1) * 7) : "";
+function weekStartDate(week) {
+  const base = weekBaseStart();
+  return base && week.position ? addDaysISO(base, (week.position - 1) * 7) : "";
+}
+
+function weekBaseStart() {
+  const starts = state.trainingPlans.map((p) => p.start_date).filter(Boolean).sort();
+  return starts[0] || state.weekStart || "";
 }
 
 function findWeek(id) {
-  for (const plan of state.trainingPlans) {
-    const week = (plan.weeks || []).find((w) => w.id === id);
-    if (week) return { plan, week };
-  }
-  return null;
+  const week = state.trainingWeeks.find((w) => w.id === id);
+  return week ? { week } : null;
 }
 
 function findWorkout(id) {
-  for (const plan of state.trainingPlans) {
-    for (const week of plan.weeks || []) {
-      const workout = (week.workouts || []).find((w) => w.id === id);
-      if (workout) return { plan, week, workout };
-    }
+  for (const week of state.trainingWeeks) {
+    const workout = (week.workouts || []).find((w) => w.id === id);
+    if (workout) return { week, workout };
   }
   return null;
 }
 
 function findSegment(id) {
-  for (const plan of state.trainingPlans) {
-    for (const week of plan.weeks || []) {
-      for (const workout of week.workouts || []) {
-        const segment = (workout.segments || []).find((s) => s.id === id);
-        if (segment) return { plan, week, workout, segment };
-      }
+  for (const week of state.trainingWeeks) {
+    for (const workout of week.workouts || []) {
+      const segment = (workout.segments || []).find((s) => s.id === id);
+      if (segment) return { week, workout, segment };
     }
   }
   return null;
@@ -999,15 +997,14 @@ function workoutSessionNotes(w) {
     .join(" · ");
 }
 
-function volumeChart(plan) {
-  const weeks = plan.weeks || [];
+function weeksVolumeChart(weeks) {
   if (!weeks.length) return "";
   const max = Math.max(...weeks.map((w) => weekTotals(w).minutes), 1);
-  const total = planTotals(plan);
+  const minutes = weeks.reduce((n, w) => n + weekTotals(w).minutes, 0);
   return `<div class="vol-chart">
     <div class="vol-head">
       <span class="vol-title">Wochenumfang</span>
-      <span class="muted small">${total.minutes ? `${fmtHm(total.minutes)} h gesamt` : "Noch keine Dauer erfasst"}</span>
+      <span class="muted small">${minutes ? `${fmtHm(minutes)} h gesamt` : "Noch keine Dauer erfasst"}</span>
     </div>
     <div class="vol-bars">
       ${weeks
@@ -1106,7 +1103,9 @@ function segmentRow(seg, index = 0, count = 1) {
 
 function workoutRow(w) {
   const t = workoutTotals(w);
+  const plan = state.trainingPlans.find((p) => p.id === w.plan_id) || null;
   const details = [
+    plan ? plan.name : "",
     t.minutes ? fmtMinutes(t.minutes) : "",
     t.km ? `${fmtNum(t.km)} km` : "",
     workoutPace(w.sport, t.minutes, t.km),
@@ -1140,8 +1139,8 @@ function workoutRow(w) {
   </div>`;
 }
 
-function weekDayRows(plan, week) {
-  const start = weekStartDate(plan, week);
+function weekDayRows(week) {
+  const start = weekStartDate(week);
   return Array.from({ length: 7 }, (_, day) => {
     const list = (week.workouts || []).filter((w) => w.day === day);
     const date = start ? addDaysISO(start, day) : "";
@@ -1151,17 +1150,17 @@ function weekDayRows(plan, week) {
         ${
           list.length
             ? list.map(workoutRow).join("")
-            : `<button class="wd-add" data-action="workout-new" data-week="${week.id}" data-plan="${plan.id}" data-day="${day}">+ Einheit</button>`
+            : `<button class="wd-add" data-action="workout-new" data-week="${week.id}" data-day="${day}">+ Einheit</button>`
         }
       </div>
     </div>`;
   }).join("");
 }
 
-function weekCard(plan, week, i) {
+function weekCard(week, i) {
   const t = weekTotals(week);
   const meta = phaseMeta(week.phase);
-  const start = weekStartDate(plan, week);
+  const start = weekStartDate(week);
   const range = start ? `${fmtDate(start, "day")}–${fmtDate(addDaysISO(start, 6), "day")}` : "";
   return `<article class="week">
     <header class="week-head">
@@ -1177,26 +1176,26 @@ function weekCard(plan, week, i) {
           <button class="btn small" data-action="week-schedule" data-id="${week.id}" title="Einheiten dieser Woche in den Kalender legen">Einplanen</button>
           <button class="icon-btn" data-action="week-edit" data-id="${week.id}" title="Woche bearbeiten">✎</button>
           <button class="icon-btn" data-action="week-move" data-id="${week.id}" data-dir="up" title="Nach oben" ${i === 0 ? "disabled" : ""}>▲</button>
-          <button class="icon-btn" data-action="week-move" data-id="${week.id}" data-dir="down" title="Nach unten" ${i === (plan.weeks || []).length - 1 ? "disabled" : ""}>▼</button>
+          <button class="icon-btn" data-action="week-move" data-id="${week.id}" data-dir="down" title="Nach unten" ${i === state.trainingWeeks.length - 1 ? "disabled" : ""}>▼</button>
           <button class="icon-btn danger" data-action="week-delete" data-id="${week.id}" title="Löschen">✕</button>
         </div>
       </div>
     </header>
     ${week.focus ? `<p class="week-focus">${esc(week.focus)}</p>` : ""}
-    <div class="week-days">${weekDayRows(plan, week)}</div>
+    <div class="week-days">${weekDayRows(week)}</div>
   </article>`;
 }
 
 function planItem(plan) {
   const open = plan.id === state.trainingPlanId;
-  const weeks = (plan.weeks || []).length;
+  const exercises = (plan.exercises || []).length;
   return `<article class="plan-item ${open ? "active" : ""}">
     <div class="plan-head">
       <button class="plan-pick" data-action="training-select" data-id="${plan.id}" aria-expanded="${open}" title="${open ? "Einklappen" : "Aufklappen"}">
         <span class="plan-caret" aria-hidden="true">${ICONS.chevron}</span>
         <span class="plan-label">
           <strong>${esc(plan.name)}</strong>
-          <span class="muted small"><i class="sport-dot" style="background:${sportMeta(plan.sport).color}"></i>${sportMeta(plan.sport).label} · ${plural(weeks, "Woche", "Wochen")}</span>
+          <span class="muted small"><i class="sport-dot" style="background:${sportMeta(plan.sport).color}"></i>${sportMeta(plan.sport).label} · ${plural(exercises, "Übung", "Übungen")}</span>
         </span>
       </button>
       <div class="row-actions">
@@ -1210,27 +1209,23 @@ function planItem(plan) {
 
 function planDetail(plan) {
   const totals = planTotals(plan);
-  const weeks = plan.weeks || [];
+  const exercises = plan.exercises || [];
   return `<div class="plan-tools">
       <button class="btn small" data-action="session-new" data-id="${plan.id}">Einzeltraining</button>
-      <button class="btn btn-primary small" data-action="week-new" data-id="${plan.id}">+ Woche</button>
+      <button class="btn btn-primary small" data-action="exercise-new" data-id="${plan.id}">+ Übung</button>
     </div>
     ${plan.notes ? `<p class="muted small plan-notes">${esc(plan.notes)}</p>` : ""}
     <div class="plan-facts">
-      <span class="fact"><span class="fact-label">Wochen</span><strong>${totals.weeks}</strong></span>
-      <span class="fact"><span class="fact-label">Gesamtzeit</span><strong>${totals.minutes ? `${fmtHm(totals.minutes)} h` : "–"}</strong></span>
-      <span class="fact"><span class="fact-label">Distanz</span><strong>${totals.km ? `${fmtNum(totals.km)} km` : "–"}</strong></span>
+      <span class="fact"><span class="fact-label">Übungen</span><strong>${totals.exercises}</strong></span>
+      <span class="fact"><span class="fact-label">Geplante Einheiten</span><strong>${totals.workouts}</strong></span>
       <span class="fact"><span class="fact-label">Start</span><strong>${plan.start_date ? fmtDate(plan.start_date, "short") : "–"}</strong></span>
     </div>
-    ${volumeChart(plan)}
-    ${weeks.length ? `<div class="weeks">${weeks.map((w, i) => weekCard(plan, w, i)).join("")}</div>` : empty("Noch keine Wochen. Lege mit „+ Woche“ den Rahmen fest.")}
     <div class="card-head ex-head">
       <h2>Übungen <span class="muted small">optional, z. B. für Kraft</span></h2>
-      <button class="btn small" data-action="exercise-new" data-id="${plan.id}">+ Übung</button>
     </div>
     ${
-      plan.exercises.length
-        ? `<ul class="ex-list">${plan.exercises
+      exercises.length
+        ? `<ul class="ex-list">${exercises
             .map(
               (x, i) => `<li class="ex">
                 <span class="ex-index">${i + 1}</span>
@@ -1241,7 +1236,7 @@ function planDetail(plan) {
                 </div>
                 <div class="row-actions">
                   <button class="icon-btn" data-action="exercise-move" data-id="${x.id}" data-dir="up" title="Nach oben" ${i === 0 ? "disabled" : ""}>▲</button>
-                  <button class="icon-btn" data-action="exercise-move" data-id="${x.id}" data-dir="down" title="Nach unten" ${i === plan.exercises.length - 1 ? "disabled" : ""}>▼</button>
+                  <button class="icon-btn" data-action="exercise-move" data-id="${x.id}" data-dir="down" title="Nach unten" ${i === exercises.length - 1 ? "disabled" : ""}>▼</button>
                   <button class="icon-btn" data-action="exercise-edit" data-id="${x.id}" title="Bearbeiten">✎</button>
                   <button class="icon-btn danger" data-action="exercise-delete" data-id="${x.id}" title="Löschen">✕</button>
                 </div>
@@ -1288,37 +1283,47 @@ function openTargetDialog(target = null) {
   });
 }
 
+async function loadTraining() {
+  const data = await api("/training");
+  state.trainingPlans = Array.isArray(data) ? data : data.plans || [];
+  state.trainingWeeks = Array.isArray(data) ? [] : data.weeks || [];
+  return data;
+}
+
 async function renderTraining() {
-  const [plans, sessions, targets] = await Promise.all([
-    api("/training"),
-    api(`/training-sessions?from=${todayISO()}&to=${addDaysISO(todayISO(), 90)}`),
-    api("/targets"),
-  ]);
-  state.trainingPlans = plans;
+  await loadTraining();
+  const plans = state.trainingPlans;
+  const weeks = state.trainingWeeks;
+  const sessions = await api(`/training-sessions?from=${todayISO()}&to=${addDaysISO(todayISO(), 90)}`);
+  const targets = await api("/targets");
   state.trainingSessions = sessions;
   state.targets = targets;
   if (!plans.some((p) => p.id === state.trainingPlanId)) state.trainingPlanId = null;
-  const totalWeeks = plans.reduce((n, p) => n + (p.weeks || []).length, 0);
   const view = document.getElementById("view");
 
   view.innerHTML = `
     <div class="page-head">
       <div>
         <p class="eyebrow">Training</p>
-        <h1>Trainingspläne</h1>
-        <p class="sub">${plural(plans.length, "Plan", "Pläne")} · ${plural(totalWeeks, "Woche", "Wochen")} geplant</p>
+        <h1>Training</h1>
+        <p class="sub">${plural(weeks.length, "Woche", "Wochen")} · ${plural(plans.length, "Trainingsplan", "Trainingspläne")}</p>
       </div>
-      <div class="head-actions"><button class="btn btn-primary" data-action="training-new">+ Trainingsplan</button></div>
+      <div class="head-actions">
+        <button class="btn btn-primary" data-action="week-new">+ Woche</button>
+        <button class="btn" data-action="training-new">+ Trainingsplan</button>
+      </div>
     </div>
-    ${
-      plans.length === 0
-        ? `<section class="card">${empty("Noch kein Trainingsplan angelegt. Starte mit „+ Trainingsplan“.")}</section>`
-        : `<section class="card">
-            <div class="card-head"><h2>Deine Pläne</h2><span class="count">${plans.length}</span></div>
-            <p class="muted small plan-hint">Plan antippen zum Aufklappen – Wochen und Einheiten bleiben eingeklappt.</p>
-            <div class="plan-strip">${plans.map(planItem).join("")}</div>
-          </section>`
-    }
+    <section class="card">
+      <div class="card-head"><h2>Wochen</h2><span class="count">${weeks.length}</span></div>
+      <p class="muted small plan-hint">Eine Wochenplanung für alle Trainingspläne – jede Einheit wählt ihren Plan selbst.</p>
+      ${weeksVolumeChart(weeks)}
+      ${weeks.length ? `<div class="weeks">${weeks.map((w, i) => weekCard(w, i)).join("")}</div>` : empty("Noch keine Woche. Lege mit „+ Woche“ den Rahmen fest.")}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Deine Trainingspläne</h2><span class="count">${plans.length}</span></div>
+      <p class="muted small plan-hint">Plan antippen für Übungen und Notizen.</p>
+      ${plans.length ? `<div class="plan-strip">${plans.map(planItem).join("")}</div>` : empty("Noch kein Trainingsplan. Starte mit „+ Trainingsplan“.")}
+    </section>
     <section class="card">
       <div class="card-head">
         <h2>Ziel-Bibliothek</h2>
@@ -1377,7 +1382,7 @@ function openTrainingDialog(plan = null) {
 }
 
 async function openExerciseDialog(exercise = null, planId = null) {
-  if (!state.trainingPlans.length) state.trainingPlans = await api("/training");
+  if (!state.trainingPlans.length) await loadTraining();
   const plans = state.trainingPlans;
   if (!plans.length) {
     toast("Lege zuerst einen Trainingsplan an.", "err");
@@ -1427,7 +1432,7 @@ async function openExerciseDialog(exercise = null, planId = null) {
   });
 }
 
-function openWeekDialog(week = null, planId = null) {
+function openWeekDialog(week = null) {
   const w = week || { phase: "basis", focus: "" };
   openDialog({
     title: week ? "Woche bearbeiten" : "Neue Woche",
@@ -1439,34 +1444,28 @@ function openWeekDialog(week = null, planId = null) {
         )
         .join("")}</select></label>
       <label class="full">Schwerpunkt (optional)<input name="focus" maxlength="160" value="${esc(w.focus || "")}" placeholder="z. B. Umfang aufbauen, lange Läufe"></label>
-      ${week ? "" : `<label class="check-row"><input type="checkbox" name="for_all"> Gleich in allen Plänen anlegen</label>`}`,
+      <p class="muted small full">Gilt für deine ganze Woche. Die Einheiten darin können zu jedem Trainingsplan gehören.</p>`,
     submit: async (fd) => {
       const payload = { phase: fd.get("phase"), focus: fd.get("focus") };
-      if (week) {
-        await send(`/weeks/${week.id}`, "PATCH", payload);
-        toast("Woche aktualisiert");
-      } else {
-        await send(`/training/${planId}/weeks`, "POST", payload);
-        if (fd.get("for_all")) {
-          const plans = state.trainingPlans.length ? state.trainingPlans : await api("/training");
-          const others = plans.filter((p) => p.id !== Number(planId));
-          for (const p of others) await send(`/training/${p.id}/weeks`, "POST", payload);
-          toast(others.length ? `Woche in ${others.length + 1} Plänen angelegt` : "Woche hinzugefügt");
-        } else {
-          toast("Woche hinzugefügt");
-        }
-      }
+      if (week) await send(`/weeks/${week.id}`, "PATCH", payload);
+      else await send("/weeks", "POST", payload);
+      toast(week ? "Woche aktualisiert" : "Woche angelegt");
       await renderView();
     },
   });
 }
 
-async function openWorkoutDialog(workout = null, { weekId = null, planId = null, day = 0 } = {}) {
-  if (!state.trainingPlans.length) state.trainingPlans = await api("/training");
-  const plan = state.trainingPlans.find((p) => p.id === Number(planId)) || null;
+async function openWorkoutDialog(workout = null, { weekId = null, day = 0 } = {}) {
+  if (!state.trainingPlans.length) await loadTraining();
+  const plans = state.trainingPlans;
+  if (!plans.length) {
+    toast("Lege zuerst einen Trainingsplan an.", "err");
+    return;
+  }
+  const plan = plans.find((p) => p.id === Number(workout && workout.plan_id)) || plans[0];
   const w = workout || {
     day,
-    sport: plan ? plan.sport : "kraft",
+    sport: plan.sport,
     title: "",
     duration: "",
     distance: "",
@@ -1479,6 +1478,12 @@ async function openWorkoutDialog(workout = null, { weekId = null, planId = null,
     title: workout ? "Einheit bearbeiten" : "Neue Einheit",
     body: `
       <label class="full">Titel<input name="title" maxlength="120" value="${esc(w.title)}" required placeholder="z. B. Intervalltraining 6 × 800 m"></label>
+      <label class="full">Trainingsplan<select name="plan_id">${plans
+        .map(
+          (p) =>
+            `<option value="${p.id}" ${p.id === plan.id ? "selected" : ""}>${esc(p.name)} · ${sportMeta(p.sport).label}</option>`,
+        )
+        .join("")}</select></label>
       <label>Tag<select name="day">${WD_LONG.map(
         (label, i) => `<option value="${i}" ${Number(w.day) === i ? "selected" : ""}>${label}</option>`,
       ).join("")}</select></label>
@@ -1495,6 +1500,7 @@ async function openWorkoutDialog(workout = null, { weekId = null, planId = null,
       <label class="full">Notizen<textarea name="notes" rows="2" maxlength="1000">${esc(w.notes || "")}</textarea></label>`,
     submit: async (fd) => {
       const payload = {
+        plan_id: Number(fd.get("plan_id")),
         day: Number(fd.get("day")),
         sport: fd.get("sport"),
         title: fd.get("title"),
@@ -1683,7 +1689,7 @@ function openSegmentDialog(segment = null, { workoutId = null, sport = null } = 
 }
 
 async function openSessionDialog({ date = null, session = null, planId = null, notes = "" } = {}) {
-  if (!state.trainingPlans.length) state.trainingPlans = await api("/training");
+  if (!state.trainingPlans.length) await loadTraining();
   const plans = state.trainingPlans;
   if (!plans.length) {
     toast("Lege zuerst einen Trainingsplan an.", "err");
@@ -2716,12 +2722,16 @@ document.addEventListener("click", async (e) => {
         break;
 
       case "week-new":
-        openWeekDialog(null, id);
+        openWeekDialog();
         break;
 
       case "week-edit": {
-        const found = findWeek(id);
-        if (found) openWeekDialog(found.week, found.plan.id);
+        let found = findWeek(id);
+        if (!found) {
+          await loadTraining();
+          found = findWeek(id);
+        }
+        if (found) openWeekDialog(found.week);
         break;
       }
 
@@ -2739,8 +2749,7 @@ document.addEventListener("click", async (e) => {
       case "week-schedule": {
         const found = findWeek(id);
         if (!found) break;
-        const start = found.plan.start_date || state.weekStart;
-        const res = await send(`/weeks/${id}/schedule`, "POST", { start });
+        const res = await send(`/weeks/${id}/schedule`, "POST", { start: weekBaseStart() });
         toast(
           `${res.created} ${res.created === 1 ? "Einheit" : "Einheiten"} eingeplant${res.skipped ? ` · ${res.skipped} bereits vorhanden` : ""}`,
         );
@@ -2751,7 +2760,6 @@ document.addEventListener("click", async (e) => {
       case "workout-new":
         await openWorkoutDialog(null, {
           weekId: Number(el.dataset.week),
-          planId: Number(el.dataset.plan),
           day: Number(el.dataset.day || 0),
         });
         break;
@@ -2759,19 +2767,19 @@ document.addEventListener("click", async (e) => {
       case "workout-edit": {
         let found = findWorkout(id);
         if (!found) {
-          state.trainingPlans = await api("/training");
+          await loadTraining();
           found = findWorkout(id);
         }
-        if (found) await openWorkoutDialog(found.workout, { weekId: found.week.id, planId: found.plan.id });
+        if (found) await openWorkoutDialog(found.workout, { weekId: found.week.id });
         break;
       }
 
       case "workout-schedule": {
         const found = findWorkout(id);
         if (!found) break;
-        const base = found.plan.start_date || state.weekStart;
-        const date = addDaysISO(base, (found.week.position - 1) * 7 + found.workout.day);
-        await openSessionDialog({ date, planId: found.plan.id, notes: workoutSessionNotes(found.workout) });
+        const base = weekStartDate(found.week) || state.weekStart;
+        const date = addDaysISO(base, found.workout.day);
+        await openSessionDialog({ date, planId: found.workout.plan_id, notes: workoutSessionNotes(found.workout) });
         break;
       }
 
@@ -2789,7 +2797,7 @@ document.addEventListener("click", async (e) => {
       case "segment-edit": {
         let found = findSegment(id);
         if (!found) {
-          state.trainingPlans = await api("/training");
+          await loadTraining();
           found = findSegment(id);
         }
         if (found) {
@@ -2972,18 +2980,20 @@ document.addEventListener("click", async (e) => {
           const row = state.entries.exercises.find((x) => x.id === id);
           if (row) {
             state.trainingPlans = [];
+            state.trainingWeeks = [];
             await openExerciseDialog(row);
           }
         } else if (type === "workout") {
           const row = state.entries.workouts.find((x) => x.id === id);
           if (row) {
-            if (!state.trainingPlans.length) state.trainingPlans = await api("/training");
+            if (!state.trainingPlans.length) await loadTraining();
             await openWorkoutDialog(row, { weekId: row.week_id, planId: row.plan_id });
           }
         } else if (type === "session") {
           const row = state.entries.sessions.find((x) => x.id === id);
           if (row) {
             state.trainingPlans = [];
+            state.trainingWeeks = [];
             await openSessionDialog({ date: row.date, session: row });
           }
         }

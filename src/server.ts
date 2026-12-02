@@ -606,12 +606,11 @@ const OWNERSHIP_QUERIES: Record<string, string> = {
   goals: "SELECT 1 FROM goals WHERE id = ? AND user_id = ?",
   training_plans: "SELECT 1 FROM training_plans WHERE id = ? AND user_id = ?",
   training_targets: "SELECT 1 FROM training_targets WHERE id = ? AND user_id = ?",
-  training_weeks:
-    "SELECT 1 FROM training_weeks w JOIN training_plans p ON p.id = w.plan_id WHERE w.id = ? AND p.user_id = ?",
+  training_weeks: "SELECT 1 FROM training_weeks WHERE id = ? AND user_id = ?",
   training_workouts:
-    "SELECT 1 FROM training_workouts w JOIN training_weeks wk ON wk.id = w.week_id JOIN training_plans p ON p.id = wk.plan_id WHERE w.id = ? AND p.user_id = ?",
+    "SELECT 1 FROM training_workouts w JOIN training_weeks wk ON wk.id = w.week_id WHERE w.id = ? AND wk.user_id = ?",
   training_segments:
-    "SELECT 1 FROM training_segments sg JOIN training_workouts w ON w.id = sg.workout_id JOIN training_weeks wk ON wk.id = w.week_id JOIN training_plans p ON p.id = wk.plan_id WHERE sg.id = ? AND p.user_id = ?",
+    "SELECT 1 FROM training_segments sg JOIN training_workouts w ON w.id = sg.workout_id JOIN training_weeks wk ON wk.id = w.week_id WHERE sg.id = ? AND wk.user_id = ?",
   exercises:
     "SELECT 1 FROM exercises e JOIN training_plans p ON p.id = e.plan_id WHERE e.id = ? AND p.user_id = ?",
   training_sessions:
@@ -642,23 +641,20 @@ async function exportAll(userId: number) {
     goals: await q("SELECT * FROM goals WHERE user_id = ? ORDER BY id", userId),
     training: await q("SELECT * FROM training_plans WHERE user_id = ? ORDER BY id", userId),
     weeks: await q(
-      `SELECT wk.* FROM training_weeks wk JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY wk.plan_id, wk.position, wk.id`,
+      "SELECT * FROM training_weeks WHERE user_id = ? ORDER BY position, id",
       userId,
     ),
     workouts: await q(
       `SELECT w.* FROM training_workouts w
          JOIN training_weeks wk ON wk.id = w.week_id
-         JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY w.week_id, w.day, w.position, w.id`,
+        WHERE wk.user_id = ? ORDER BY w.week_id, w.day, w.position, w.id`,
       userId,
     ),
     segments: await q(
       `SELECT sg.* FROM training_segments sg
          JOIN training_workouts w ON w.id = sg.workout_id
          JOIN training_weeks wk ON wk.id = w.week_id
-         JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY sg.workout_id, sg.position, sg.id`,
+        WHERE wk.user_id = ? ORDER BY sg.workout_id, sg.position, sg.id`,
       userId,
     ),
     targets: await q(
@@ -858,19 +854,18 @@ async function importAll(data: Record<string, any>, userId: number) {
 
     const weekMap = new Map<number, number>();
     const insWeek = db.query(
-      `INSERT INTO training_weeks (plan_id, phase, focus, position, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO training_weeks (user_id, plan_id, phase, focus, position, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     let weekIndex = 0;
     for (const wk of weeks) {
       weekIndex += 1;
       try {
-        const planId = planMap.get(Number(wk?.plan_id));
-        if (!planId) continue;
         const f = weekFields(wk, true);
         const oldId = Number(wk?.id);
         const info = await insWeek.run(
-          planId,
+          userId,
+          planMap.get(Number(wk?.plan_id)) ?? null,
           f.phase ?? "basis",
           f.focus ?? "",
           Number.isInteger(Number(wk?.position)) ? Number(wk.position) : weekIndex,
@@ -887,8 +882,8 @@ async function importAll(data: Record<string, any>, userId: number) {
 
     const workoutMap = new Map<number, number>();
     const insWorkout = db.query(
-      `INSERT INTO training_workouts (week_id, day, sport, title, duration, distance, intensity, notes, position, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO training_workouts (week_id, plan_id, day, sport, title, duration, distance, intensity, notes, position, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let workoutIndex = 0;
     for (const w of workouts) {
@@ -900,6 +895,7 @@ async function importAll(data: Record<string, any>, userId: number) {
         const oldId = Number(w?.id);
         const info = await insWorkout.run(
           weekId,
+          planMap.get(Number(w?.plan_id)) ?? null,
           f.day ?? 0,
           f.sport ?? "kraft",
           f.title,
@@ -1319,17 +1315,13 @@ define("GET", "/training", async ({ user }) => {
     )
     .all(user.id) as any[];
   const weeks = await db
-    .query(
-      `SELECT wk.* FROM training_weeks wk JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY wk.position, wk.id`,
-    )
+    .query("SELECT * FROM training_weeks WHERE user_id = ? ORDER BY position, id")
     .all(user.id) as any[];
   const workouts = await db
     .query(
       `SELECT w.* FROM training_workouts w
          JOIN training_weeks wk ON wk.id = w.week_id
-         JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY w.day, w.position, w.id`,
+        WHERE wk.user_id = ? ORDER BY w.day, w.position, w.id`,
     )
     .all(user.id) as any[];
   const segments = await db
@@ -1337,8 +1329,7 @@ define("GET", "/training", async ({ user }) => {
       `SELECT sg.* FROM training_segments sg
          JOIN training_workouts w ON w.id = sg.workout_id
          JOIN training_weeks wk ON wk.id = w.week_id
-         JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY sg.position, sg.id`,
+        WHERE wk.user_id = ? ORDER BY sg.position, sg.id`,
     )
     .all(user.id) as any[];
   const exercisesByPlan = new Map<number, any[]>();
@@ -1356,18 +1347,10 @@ define("GET", "/training", async ({ user }) => {
     if (!workoutsByWeek.has(w.week_id)) workoutsByWeek.set(w.week_id, []);
     workoutsByWeek.get(w.week_id)!.push({ ...w, segments: segmentsByWorkout.get(w.id) ?? [] });
   }
-  const weeksByPlan = new Map<number, any[]>();
-  for (const w of weeks) {
-    if (!weeksByPlan.has(w.plan_id)) weeksByPlan.set(w.plan_id, []);
-    weeksByPlan.get(w.plan_id)!.push({ ...w, workouts: workoutsByWeek.get(w.id) ?? [] });
-  }
-  return json(
-    plans.map((p) => ({
-      ...p,
-      exercises: exercisesByPlan.get(p.id) ?? [],
-      weeks: weeksByPlan.get(p.id) ?? [],
-    })),
-  );
+  return json({
+    plans: plans.map((p) => ({ ...p, exercises: exercisesByPlan.get(p.id) ?? [] })),
+    weeks: weeks.map((w) => ({ ...w, workouts: workoutsByWeek.get(w.id) ?? [] })),
+  });
 });
 
 define(
@@ -1411,21 +1394,19 @@ define("DELETE", "/training/:id", async ({ params, user }) => {
 
 define(
   "POST",
-  "/training/:id/weeks",
-  async ({ body, params, user }) => {
-    const planId = Number(params[0]);
-    await requireOwned("training_plans", planId, user.id);
+  "/weeks",
+  async ({ body, user }) => {
     const f = weekFields(body, true);
     const position = (
       await db
-        .query("SELECT COALESCE(MAX(position), 0) + 1 AS p FROM training_weeks WHERE plan_id = ?")
-        .get(planId) as { p: number }
+        .query("SELECT COALESCE(MAX(position), 0) + 1 AS p FROM training_weeks WHERE user_id = ?")
+        .get(user.id) as { p: number }
     ).p;
     const info = await db
       .query(
-        "INSERT INTO training_weeks (plan_id, phase, focus, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO training_weeks (user_id, phase, focus, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
       )
-      .run(planId, f.phase, f.focus, position, nowISO(), nowISO());
+      .run(user.id, f.phase, f.focus, position, nowISO(), nowISO());
     return json(
       {
         ...await db.query("SELECT * FROM training_weeks WHERE id = ?").get(Number(info.lastInsertRowid)),
@@ -1457,8 +1438,8 @@ define("DELETE", "/weeks/:id", async ({ params, user }) => {
   await db.transaction(async () => {
     await db.query("DELETE FROM training_weeks WHERE id = ?").run(id);
     const list = await db
-      .query("SELECT id FROM training_weeks WHERE plan_id = ? ORDER BY position, id")
-      .all(week.plan_id) as { id: number }[];
+      .query("SELECT id FROM training_weeks WHERE user_id = ? ORDER BY position, id")
+      .all(week.user_id) as { id: number }[];
     const update = db.query("UPDATE training_weeks SET position = ? WHERE id = ?");
     for (const [i, row] of list.entries()) await update.run(i + 1, row.id);
   });
@@ -1475,8 +1456,8 @@ define(
     if (!week) throw new HttpError(404, "Woche nicht gefunden.");
     const dir = body.dir === "up" ? "up" : "down";
     const list = await db
-      .query("SELECT id FROM training_weeks WHERE plan_id = ? ORDER BY position, id")
-      .all(week.plan_id) as { id: number }[];
+      .query("SELECT id FROM training_weeks WHERE user_id = ? ORDER BY position, id")
+      .all(week.user_id) as { id: number }[];
     const index = list.findIndex((row) => row.id === id);
     const swapWith = dir === "up" ? index - 1 : index + 1;
     if (index === -1 || swapWith < 0 || swapWith >= list.length) return json({ ok: true });
@@ -1496,7 +1477,16 @@ define(
   async ({ body, params, user }) => {
     const weekId = Number(params[0]);
     await requireOwned("training_weeks", weekId, user.id);
+    const planId = Number(body.plan_id);
+    if (!Number.isInteger(planId) || planId < 1) {
+      throw new HttpError(400, "Bitte einen Trainingsplan für die Einheit wählen.");
+    }
+    const plan = await db
+      .query("SELECT * FROM training_plans WHERE id = ? AND user_id = ?")
+      .get(planId, user.id) as any;
+    if (!plan) throw new HttpError(400, "Bitte einen Trainingsplan für die Einheit wählen.");
     const f = workoutFields(body, true);
+    if (!("sport" in body)) f.sport = plan.sport;
     const position = (
       await db
         .query("SELECT COALESCE(MAX(position), 0) + 1 AS p FROM training_workouts WHERE week_id = ?")
@@ -1504,11 +1494,12 @@ define(
     ).p;
     const info = await db
       .query(
-        `INSERT INTO training_workouts (week_id, day, sport, title, duration, distance, intensity, notes, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO training_workouts (week_id, plan_id, day, sport, title, duration, distance, intensity, notes, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         weekId,
+        plan.id,
         f.day,
         f.sport,
         f.title,
@@ -1534,7 +1525,19 @@ define(
   async ({ body, params, user }) => {
     const id = Number(params[0]);
     await requireOwned("training_workouts", id, user.id);
-    await updateRow("training_workouts", id, workoutFields(body));
+    const f = workoutFields(body);
+    if ("plan_id" in body) {
+      const planId = Number(body.plan_id);
+      if (!Number.isInteger(planId) || planId < 1) {
+        throw new HttpError(400, "Unbekannter Trainingsplan.");
+      }
+      const plan = await db
+        .query("SELECT id FROM training_plans WHERE id = ? AND user_id = ?")
+        .get(planId, user.id);
+      if (!plan) throw new HttpError(400, "Unbekannter Trainingsplan.");
+      f.plan_id = planId;
+    }
+    await updateRow("training_workouts", id, f);
     return json(await db.query("SELECT * FROM training_workouts WHERE id = ?").get(id));
   },
   true,
@@ -1718,14 +1721,13 @@ define(
   "/weeks/:id/schedule",
   async ({ body, params, user }) => {
     const week = await db
-      .query(
-        `SELECT wk.*, p.name AS plan_name, p.start_date AS plan_start
-           FROM training_weeks wk JOIN training_plans p ON p.id = wk.plan_id
-          WHERE wk.id = ? AND p.user_id = ?`,
-      )
+      .query("SELECT * FROM training_weeks WHERE id = ? AND user_id = ?")
       .get(Number(params[0]), user.id) as any;
     if (!week) throw new HttpError(404, "Woche nicht gefunden.");
-    const chosen = isDate(body.start) ? body.start : week.plan_start || todayISO();
+    const fallback = await db
+      .query("SELECT id, start_date FROM training_plans WHERE user_id = ? ORDER BY created_at, id LIMIT 1")
+      .get(user.id) as any;
+    const chosen = isDate(body.start) ? body.start : fallback?.start_date || todayISO();
     const start = mondayOf(chosen);
     const workouts = await db
       .query("SELECT * FROM training_workouts WHERE week_id = ? ORDER BY day, position, id")
@@ -1736,6 +1738,8 @@ define(
     let created = 0;
     let skipped = 0;
     for (const w of workouts) {
+      const planId = w.plan_id || fallback?.id;
+      if (!planId) continue;
       const date = shiftDate(start, (week.position - 1) * 7 + w.day);
       const totals = await db
         .query(
@@ -1758,12 +1762,12 @@ define(
         .query(
           "SELECT id FROM training_sessions WHERE plan_id = ? AND date = ? AND substr(notes, 1, ?) = ?",
         )
-        .get(week.plan_id, date, w.title.length, w.title);
+        .get(planId, date, w.title.length, w.title);
       if (exists) {
         skipped += 1;
         continue;
       }
-      await insert.run(week.plan_id, date, notes, nowISO(), nowISO());
+      await insert.run(planId, date, notes, nowISO(), nowISO());
       created += 1;
     }
     return json({ ok: true, created, skipped, start });
@@ -1932,30 +1936,26 @@ define("GET", "/entries", async ({ user }) => {
     )
     .all(user.id);
   const weeks = await db
-    .query(
-      `SELECT wk.*, p.name AS plan_name, p.sport AS plan_sport, p.start_date AS plan_start
-         FROM training_weeks wk JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY p.id, wk.position, wk.id`,
-    )
+    .query("SELECT * FROM training_weeks WHERE user_id = ? ORDER BY position, id")
     .all(user.id);
   const workouts = await db
     .query(
-      `SELECT w.*, wk.position AS week_position, wk.phase AS week_phase, wk.plan_id AS plan_id,
+      `SELECT w.*, wk.position AS week_position, wk.phase AS week_phase,
               p.name AS plan_name, p.sport AS plan_sport, p.start_date AS plan_start
          FROM training_workouts w
          JOIN training_weeks wk ON wk.id = w.week_id
-         JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY p.id, wk.position, w.day, w.position, w.id`,
+         LEFT JOIN training_plans p ON p.id = w.plan_id
+        WHERE wk.user_id = ? ORDER BY wk.position, w.day, w.position, w.id`,
     )
     .all(user.id);
   const segments = await db
     .query(
-      `SELECT sg.*, w.title AS workout_title, p.id AS plan_id, p.name AS plan_name
+      `SELECT sg.*, w.title AS workout_title, w.plan_id AS plan_id, p.name AS plan_name
          FROM training_segments sg
          JOIN training_workouts w ON w.id = sg.workout_id
          JOIN training_weeks wk ON wk.id = w.week_id
-         JOIN training_plans p ON p.id = wk.plan_id
-        WHERE p.user_id = ? ORDER BY p.id, wk.position, w.day, sg.position, sg.id`,
+         LEFT JOIN training_plans p ON p.id = w.plan_id
+        WHERE wk.user_id = ? ORDER BY wk.position, w.day, sg.position, sg.id`,
     )
     .all(user.id);
   const targets = await db
