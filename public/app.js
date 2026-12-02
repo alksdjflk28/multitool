@@ -291,6 +291,8 @@ const state = {
   adminUsers: [],
   adminInvites: [],
   openSegments: new Set(),
+  trainingTab: "wochen",
+  collapsedWeeks: new Set(),
 };
 
 async function loadCategories() {
@@ -999,24 +1001,38 @@ function workoutSessionNotes(w) {
 
 function weeksVolumeChart(weeks) {
   if (!weeks.length) return "";
-  const max = Math.max(...weeks.map((w) => weekTotals(w).minutes), 1);
-  const minutes = weeks.reduce((n, w) => n + weekTotals(w).minutes, 0);
+  const totals = weeks.map((w) => weekTotals(w));
+  const maxMinutes = Math.max(...totals.map((t) => t.minutes), 1);
+  const maxKm = Math.max(...totals.map((t) => t.km), 1);
+  const minutes = totals.reduce((n, t) => n + t.minutes, 0);
+  const km = totals.reduce((n, t) => n + t.km, 0);
   return `<div class="vol-chart">
     <div class="vol-head">
       <span class="vol-title">Wochenumfang</span>
-      <span class="muted small">${minutes ? `${fmtHm(minutes)} h gesamt` : "Noch keine Dauer erfasst"}</span>
+      <span class="muted small vol-total">${minutes || km ? `${minutes ? `${fmtHm(minutes)} h` : "–"} · ${km ? `${fmtNum(km)} km` : "–"} gesamt` : "Noch keine Dauer oder Distanz erfasst"}</span>
+      <span class="vol-legend">
+        <span class="vol-key time"><i></i>Zeit</span>
+        <span class="vol-key dist"><i></i>Distanz</span>
+      </span>
     </div>
     <div class="vol-bars">
       ${weeks
         .map((w, i) => {
-          const t = weekTotals(w);
+          const t = totals[i];
           const meta = phaseMeta(w.phase);
-          const pct = t.minutes ? Math.max(8, Math.round((t.minutes / max) * 100)) : 3;
-          const tip = `Woche ${i + 1} · ${meta.label} · ${t.minutes ? `${fmtHm(t.minutes)} h` : "ohne Dauer"}${t.km ? ` · ${fmtNum(t.km)} km` : ""}`;
+          const pctTime = t.minutes ? Math.max(8, Math.round((t.minutes / maxMinutes) * 100)) : 3;
+          const pctKm = t.km ? Math.max(8, Math.round((t.km / maxKm) * 100)) : 3;
+          const timeTip = `Zeit: ${t.minutes ? `${fmtHm(t.minutes)} h` : "nicht erfasst"}`;
+          const kmTip = `Distanz: ${t.km ? `${fmtNum(t.km)} km` : "nicht erfasst"}`;
+          const tip = `Woche ${i + 1} · ${meta.label} · ${timeTip} · ${kmTip}`;
           return `<div class="vol-col" title="${esc(tip)}">
             <span class="vol-val">${t.minutes ? fmtHm(t.minutes) : ""}</span>
-            <span class="vol-track"><span class="vol-bar" style="height:${pct}%;background:${meta.color}"></span></span>
+            <span class="vol-pair">
+              <span class="vol-track" title="${esc(timeTip)}"><span class="vol-bar vol-bar-time" style="height:${pctTime}%"></span></span>
+              <span class="vol-track" title="${esc(kmTip)}"><span class="vol-bar vol-bar-dist" style="height:${pctKm}%"></span></span>
+            </span>
             <span class="vol-label">W${i + 1}</span>
+            <span class="vol-sub">${t.km ? `${fmtNum(t.km)} km` : ""}</span>
           </div>`;
         })
         .join("")}
@@ -1162,14 +1178,18 @@ function weekCard(week, i) {
   const meta = phaseMeta(week.phase);
   const start = weekStartDate(week);
   const range = start ? `${fmtDate(start, "day")}–${fmtDate(addDaysISO(start, 6), "day")}` : "";
-  return `<article class="week">
+  const open = !state.collapsedWeeks.has(week.id);
+  return `<article class="week ${open ? "open" : ""}">
     <header class="week-head">
-      <div class="week-title">
-        <span class="week-no">W${i + 1}</span>
-        <strong>Woche ${i + 1}</strong>
-        <span class="phase-chip" style="--c:${meta.color}">${meta.label}</span>
-        ${range ? `<span class="week-range">${range}</span>` : ""}
-      </div>
+      <button class="week-toggle" data-action="week-toggle" data-id="${week.id}" aria-expanded="${open}" title="${open ? "Einklappen" : "Aufklappen"}">
+        <span class="plan-caret" aria-hidden="true">${ICONS.chevron}</span>
+        <span class="week-title">
+          <span class="week-no">W${i + 1}</span>
+          <strong>Woche ${i + 1}</strong>
+          <span class="phase-chip" style="--c:${meta.color}">${meta.label}</span>
+          ${range ? `<span class="week-range">${range}</span>` : ""}
+        </span>
+      </button>
       <div class="week-side">
         <span class="week-sum">${t.minutes ? `${fmtHm(t.minutes)} h` : "–"}${t.km ? ` · ${fmtNum(t.km)} km` : ""}</span>
         <div class="row-actions">
@@ -1181,8 +1201,10 @@ function weekCard(week, i) {
         </div>
       </div>
     </header>
-    ${week.focus ? `<p class="week-focus">${esc(week.focus)}</p>` : ""}
-    <div class="week-days">${weekDayRows(week)}</div>
+    <div class="week-body">
+      ${week.focus ? `<p class="week-focus">${esc(week.focus)}</p>` : ""}
+      <div class="week-days">${weekDayRows(week)}</div>
+    </div>
   </article>`;
 }
 
@@ -1313,17 +1335,23 @@ async function renderTraining() {
         <button class="btn" data-action="training-new">+ Trainingsplan</button>
       </div>
     </div>
-    <section class="card">
-      <div class="card-head"><h2>Wochen</h2><span class="count">${weeks.length}</span></div>
-      <p class="muted small plan-hint">Eine Wochenplanung für alle Trainingspläne – jede Einheit wählt ihren Plan selbst.</p>
-      ${weeksVolumeChart(weeks)}
-      ${weeks.length ? `<div class="weeks">${weeks.map((w, i) => weekCard(w, i)).join("")}</div>` : empty("Noch keine Woche. Lege mit „+ Woche“ den Rahmen fest.")}
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Deine Trainingspläne</h2><span class="count">${plans.length}</span></div>
-      <p class="muted small plan-hint">Plan antippen für Übungen und Notizen.</p>
-      ${plans.length ? `<div class="plan-strip">${plans.map(planItem).join("")}</div>` : empty("Noch kein Trainingsplan. Starte mit „+ Trainingsplan“.")}
-    </section>
+    <div class="tabs training-tabs" role="tablist">
+      <button class="tab ${state.trainingTab === "wochen" ? "active" : ""}" role="tab" aria-selected="${state.trainingTab === "wochen"}" data-action="training-tab" data-tab="wochen">Wochen<span class="count">${weeks.length}</span></button>
+      <button class="tab ${state.trainingTab === "plans" ? "active" : ""}" role="tab" aria-selected="${state.trainingTab === "plans"}" data-action="training-tab" data-tab="plans">Trainingsplan<span class="count">${plans.length}</span></button>
+    </div>
+    <div class="tab-panels" data-tab="${state.trainingTab}">
+      <section class="card tab-panel" data-panel="wochen">
+        <div class="card-head"><h2>Wochen</h2><span class="count">${weeks.length}</span></div>
+        <p class="muted small plan-hint">Eine Wochenplanung für alle Trainingspläne – jede Einheit wählt ihren Plan selbst.</p>
+        ${weeksVolumeChart(weeks)}
+        ${weeks.length ? `<div class="weeks">${weeks.map((w, i) => weekCard(w, i)).join("")}</div>` : empty("Noch keine Woche. Lege mit „+ Woche“ den Rahmen fest.")}
+      </section>
+      <section class="card tab-panel" data-panel="plans">
+        <div class="card-head"><h2>Deine Trainingspläne</h2><span class="count">${plans.length}</span></div>
+        <p class="muted small plan-hint">Plan antippen für Übungen und Notizen.</p>
+        ${plans.length ? `<div class="plan-strip">${plans.map(planItem).join("")}</div>` : empty("Noch kein Trainingsplan. Starte mit „+ Trainingsplan“.")}
+      </section>
+    </div>
     <section class="card">
       <div class="card-head">
         <h2>Ziel-Bibliothek</h2>
@@ -2706,6 +2734,20 @@ document.addEventListener("click", async (e) => {
         await renderView();
         break;
 
+      case "training-tab": {
+        const tab = el.dataset.tab;
+        if (!tab) break;
+        state.trainingTab = tab;
+        document.querySelectorAll(".training-tabs .tab").forEach((t) => {
+          const active = t.dataset.tab === tab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        const panels = document.querySelector(".tab-panels");
+        if (panels) panels.dataset.tab = tab;
+        break;
+      }
+
       case "training-edit": {
         const plan =
           state.trainingPlans.find((p) => p.id === id) ||
@@ -2724,6 +2766,18 @@ document.addEventListener("click", async (e) => {
       case "week-new":
         openWeekDialog();
         break;
+
+      case "week-toggle": {
+        const card = el.closest(".week");
+        if (!card) break;
+        const open = !card.classList.contains("open");
+        card.classList.toggle("open", open);
+        el.setAttribute("aria-expanded", String(open));
+        el.title = open ? "Einklappen" : "Aufklappen";
+        if (open) state.collapsedWeeks.delete(id);
+        else state.collapsedWeeks.add(id);
+        break;
+      }
 
       case "week-edit": {
         let found = findWeek(id);

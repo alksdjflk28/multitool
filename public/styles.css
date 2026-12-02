@@ -983,12 +983,20 @@ a {
 }
 
 .vol-col {
-  flex: 1 0 26px;
-  min-width: 26px;
+  flex: 1 0 44px;
+  min-width: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+}
+
+.vol-pair {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  height: 96px;
 }
 
 .vol-val {
@@ -999,9 +1007,8 @@ a {
 }
 
 .vol-track {
-  width: 100%;
-  max-width: 34px;
-  height: 96px;
+  width: 13px;
+  height: 100%;
   display: flex;
   align-items: flex-end;
   border-radius: 5px;
@@ -1018,6 +1025,48 @@ a {
 .vol-label {
   font-size: 10.5px;
   color: var(--muted);
+}
+
+.vol-sub {
+  min-height: 12px;
+  font-size: 10px;
+  color: var(--muted);
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.vol-total {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.vol-legend {
+  display: flex;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.vol-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vol-key i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.vol-key.time i,
+.vol-bar-time {
+  background: var(--accent);
+}
+
+.vol-key.dist i {
+  background: var(--green);
 }
 
 .weeks {
@@ -1101,6 +1150,41 @@ a {
 
 .week-head .row-actions {
   opacity: 1;
+}
+
+.week-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.week-toggle:hover .week-title strong {
+  color: var(--text);
+}
+
+.week.open .plan-caret {
+  transform: rotate(90deg);
+  color: var(--text);
+}
+
+.week-body {
+  display: block;
+}
+
+.week:not(.open) .week-body {
+  display: none;
+}
+
+.week:not(.open) .week-head {
+  border-bottom: 0;
 }
 
 .week-focus {
@@ -2103,6 +2187,25 @@ input[type="time"] {
 .tab.active {
   color: var(--text);
   border-bottom-color: var(--accent);
+}
+
+.training-tabs {
+  margin-top: 14px;
+}
+
+.tab .count {
+  margin-left: 6px;
+}
+
+.tab-panels {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.tab-panels[data-tab="wochen"] > .tab-panel[data-panel="plans"],
+.tab-panels[data-tab="plans"] > .tab-panel[data-panel="wochen"] {
+  display: none;
 }
 
 .filters {
