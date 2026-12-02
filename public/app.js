@@ -275,6 +275,7 @@ const state = {
   month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   selectedDate: todayISO(),
   weekStart: mondayISO(todayISO()),
+  calWeekStart: mondayISO(todayISO()),
   taskFilter: "open",
   taskCategory: "all",
   taskQuery: "",
@@ -733,103 +734,283 @@ async function renderDashboard() {
 
 /* ---------------- Kalender ---------------- */
 
-async function renderCalendar() {
-  const monthStart = state.month;
-  const gridStart = new Date(
-    monthStart.getFullYear(),
-    monthStart.getMonth(),
-    1 - ((new Date(monthStart.getFullYear(), monthStart.getMonth(), 1).getDay() + 6) % 7),
-  );
-  const from = iso(gridStart);
-  const to = iso(addDays(gridStart, 41));
-  const selected = state.selectedDate;
+/* ---------------- Kalender (Wochenansicht) ---------------- */
 
+const WK_HOUR_H = 48;
+const WK_HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+function tzLabel() {
+  try {
+    const parts = new Intl.DateTimeFormat("de-DE", { timeZoneName: "short" }).formatToParts(new Date());
+    const found = parts.find((p) => p.type === "timeZoneName");
+    return found ? found.value : "MEZ";
+  } catch {
+    return "MEZ";
+  }
+}
+
+function eventColor(e) {
+  return e.category_color || "#7c9cff";
+}
+
+function timeRange(start, end) {
+  if (!start) return "";
+  const s = String(start).slice(0, 5);
+  if (!end || String(end).slice(0, 5) === s) return s;
+  return `${s} – ${String(end).slice(0, 5)}`;
+}
+
+function weekItems(day, events, sessions) {
+  const items = [];
+  for (const e of events) {
+    if (e.date !== day || e.all_day || !e.start_time) continue;
+    const startMin = toMin(e.start_time);
+    const endMin = e.end_time ? Math.max(startMin + 20, toMin(e.end_time)) : startMin;
+    items.push({
+      id: e.id,
+      kind: "event",
+      action: "event-edit",
+      title: e.title,
+      sub: timeRange(e.start_time, e.end_time),
+      color: eventColor(e),
+      startMin,
+      endMin,
+    });
+  }
+  for (const s of sessions) {
+    if (s.date !== day || !s.time) continue;
+    const startMin = toMin(s.time);
+    items.push({
+      id: s.id,
+      kind: "training",
+      action: "session-edit",
+      title: s.plan_name,
+      sub: `Training · ab ${String(s.time).slice(0, 5)}`,
+      color: sportMeta(s.plan_sport).color,
+      startMin,
+      endMin: startMin + 60,
+    });
+  }
+  return items;
+}
+
+function layoutLanes(items) {
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+  const laneEnds = [];
+  const placed = sorted.map((it) => {
+    let lane = laneEnds.findIndex((end) => end <= it.startMin);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(0);
+    }
+    laneEnds[lane] = it.endMin;
+    return { ...it, lane };
+  });
+  const laneCount = Math.max(1, laneEnds.length);
+  return placed.map((it) => ({ ...it, laneCount }));
+}
+
+function weekColumn(day, items, isToday) {
+  const blocks = layoutLanes(items)
+    .map((it) => {
+      const top = Math.round((it.startMin / 60) * WK_HOUR_H);
+      const tip = `${it.sub ? `${it.sub} · ` : ""}${it.title}`;
+      if (it.endMin <= it.startMin) {
+        return `<span class="wk-ev-dot" style="--c:${esc(it.color)};top:${top}px" title="${esc(tip)}"></span>`;
+      }
+      const height = Math.max(22, Math.round(((it.endMin - it.startMin) / 60) * WK_HOUR_H));
+      const width = 100 / it.laneCount;
+      return `<button class="wk-ev ${it.kind}" data-action="${it.action}" data-id="${it.id}" style="--c:${esc(it.color)};top:${top}px;height:${height}px;left:${it.lane * width}%;width:${width}%" title="${esc(tip)}">
+        <strong>${esc(it.title)}</strong>
+        ${height >= 36 ? `<span>${esc(it.sub)}</span>` : ""}
+      </button>`;
+    })
+    .join("");
+  return `<div class="wk-col ${isToday ? "today" : ""}" data-action="day-open" data-date="${day}">${blocks}</div>`;
+}
+
+async function renderCalendar() {
+  const start = state.calWeekStart;
+  const end = addDaysISO(start, 6);
   const [events, blocks, sessions] = await Promise.all([
-    api(`/events?from=${from}&to=${to}`),
-    api(`/plans?from=${selected}&to=${selected}`),
-    api(`/training-sessions?from=${from}&to=${to}`),
+    api(`/events?from=${start}&to=${end}`),
+    api(`/plans?from=${start}&to=${end}`),
+    api(`/training-sessions?from=${start}&to=${end}`),
   ]);
   state.calendarEvents = events;
   state.calendarBlocks = blocks;
   state.trainingSessions = sessions;
 
-  const byDate = {};
-  for (const e of events) (byDate[e.date] ||= []).push(e);
-  const sessionsByDate = {};
-  for (const s of sessions) (sessionsByDate[s.date] ||= []).push(s);
   const today = todayISO();
-  const monthKey = `${monthStart.getFullYear()}-${pad2(monthStart.getMonth() + 1)}`;
+  const days = Array.from({ length: 7 }, (_, i) => addDaysISO(start, i));
 
-  const cells = Array.from({ length: 42 }, (_, i) => {
-    const date = addDays(gridStart, i);
-    const key = iso(date);
-    const list = byDate[key] || [];
-    const trainingList = sessionsByDate[key] || [];
-    const chips = [
-      ...list.map((e) => ({
-        cls: "ev",
-        color: e.category_color || "#7c9cff",
-        time: e.all_day ? "" : e.start_time || "",
-        label: e.title,
-        done: false,
-      })),
-      ...trainingList.map((s) => ({
-        cls: "ev ev-training",
-        color: sportMeta(s.plan_sport).color,
-        time: s.time || "",
-        label: s.plan_name,
-        done: !!s.done,
-      })),
-    ];
-    const other = key.slice(0, 7) !== monthKey;
-    return `<button class="cal-cell ${other ? "other" : ""} ${key === today ? "today" : ""} ${key === selected ? "selected" : ""}" data-action="day-select" data-date="${key}">
-      <span class="cal-num">${date.getDate()}</span>
-      <span class="cal-events">
-        ${chips
-          .slice(0, 3)
+  const heads = days
+    .map((day) => {
+      const d = parseISO(day);
+      return `<button class="wk-day-head ${day === today ? "today" : ""}" data-action="day-open" data-date="${day}">
+        <span class="wk-wd">${WD[(d.getDay() + 6) % 7]}</span>
+        <span class="wk-date">${d.getDate()}</span>
+      </button>`;
+    })
+    .join("");
+
+  const allDayCells = days
+    .map((day) => {
+      const chips = [
+        ...events
+          .filter((e) => e.date === day && (e.all_day || !e.start_time))
+          .map((e) => `<span class="wk-chip" style="--c:${esc(eventColor(e))}">${esc(e.title)}</span>`),
+        ...sessions
+          .filter((s) => s.date === day && !s.time)
           .map(
-            (c) =>
-              `<span class="${c.cls} ${c.done ? "ev-done" : ""}" style="--c:${esc(c.color)}"><span class="ev-time">${esc(c.time)}</span>${esc(c.label)}</span>`,
-          )
-          .join("")}
-        ${chips.length > 3 ? `<span class="ev-more">+${chips.length - 3} weitere</span>` : ""}
-      </span>
-    </button>`;
-  });
+            (s) =>
+              `<span class="wk-chip training" style="--c:${esc(sportMeta(s.plan_sport).color)}">${esc(s.plan_name)}</span>`,
+          ),
+      ].join("");
+      return `<div class="wk-allday-cell" data-action="day-open" data-date="${day}">${chips}</div>`;
+    })
+    .join("");
 
-  const dayEvents = byDate[selected] || [];
-  const daySessions = sessionsByDate[selected] || [];
+  const columns = days
+    .map((day) => weekColumn(day, weekItems(day, events, sessions), day === today))
+    .join("");
+
+  const hours = WK_HOURS.map((h) => `<div class="wk-hour">${h}:00</div>`).join("");
+
   const view = document.getElementById("view");
   view.innerHTML = `
     <div class="page-head">
-      <div><p class="eyebrow">Kalender</p><h1>${MONTHS[monthStart.getMonth()]} ${monthStart.getFullYear()}</h1></div>
+      <div>
+        <p class="eyebrow">Kalender</p>
+        <h1>KW ${isoWeek(start)} · ${fmtRange(start, end)}</h1>
+        <p class="sub">${plural(events.length, "Termin", "Termine")} · ${plural(sessions.length, "Training", "Trainings")} diese Woche</p>
+      </div>
       <div class="head-actions">
         <div class="seg">
-          <button class="btn small" data-action="month-prev" aria-label="Vorheriger Monat">‹</button>
-          <button class="btn small" data-action="month-today">Heute</button>
-          <button class="btn small" data-action="month-next" aria-label="Nächster Monat">›</button>
+          <button class="btn small" data-action="cal-prev" aria-label="Vorherige Woche">‹</button>
+          <button class="btn small" data-action="cal-today">Heute</button>
+          <button class="btn small" data-action="cal-next" aria-label="Nächste Woche">›</button>
         </div>
-        <button class="btn btn-primary" data-action="event-new" data-date="${selected}">+ Termin</button>
+        <button class="btn btn-primary" data-action="event-new" data-date="${state.selectedDate}">+ Termin</button>
       </div>
     </div>
 
-    <section class="card cal-card">
-      <div class="cal-head">${WD.map((d) => `<span>${d}</span>`).join("")}</div>
-      <div class="cal-grid">${cells.join("")}</div>
-    </section>
+    <section class="card wk-card">
+      <div class="wk">
+        <div class="wk-head"><div class="wk-gutter"></div>${heads}</div>
+        <div class="wk-allday"><div class="wk-gutter">${esc(tzLabel())}</div>${allDayCells}</div>
+        <div class="wk-scroll" id="wk-scroll">
+          <div class="wk-body">
+            <div class="wk-hours">${hours}</div>
+            <div class="wk-cols">${columns}</div>
+          </div>
+        </div>
+      </div>
+    </section>`;
 
-    <div class="grid-2">
-      <section class="card">
-        <div class="card-head"><h2>${fmtDate(selected, "long")}</h2><button class="link" data-action="event-new" data-date="${selected}">+ Termin</button></div>
-        ${dayEvents.length ? `<ul class="list">${dayEvents.map(eventRow).join("")}</ul>` : empty("Keine Termine an diesem Tag.")}
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>Tagesplan</h2><button class="link" data-action="block-new" data-date="${selected}">+ Planblock</button></div>
-        ${blocks.length ? `<div class="mini-blocks">${blocks.map(miniBlock).join("")}</div>` : empty("Noch keine Planblöcke für diesen Tag.")}
-        <div class="card-head" style="margin:18px 0 12px"><h2>Training</h2><button class="link" data-action="session-new" data-date="${selected}">+ Training</button></div>
-        ${daySessions.length ? `<ul class="list">${daySessions.map(sessionRow).join("")}</ul>` : empty("Kein Training an diesem Tag.")}
-      </section>
-    </div>`;
+  const scroller = document.getElementById("wk-scroll");
+  if (scroller) {
+    const sameWeek = today >= start && today <= end;
+    const hour = sameWeek ? new Date().getHours() : 7;
+    scroller.scrollTop = Math.max(0, hour * WK_HOUR_H - 48);
+  }
+}
+
+/* ---------------- Tages-Popup ---------------- */
+
+function openPanel({ title, html, actions = "", after }) {
+  dialogRoot.innerHTML = `<dialog class="dlg" aria-labelledby="dlg-title">
+    <div class="dlg-form">
+      <div class="dlg-head">
+        <h2 id="dlg-title">${esc(title)}</h2>
+        <div class="dlg-head-tools">${actions}<button type="button" class="icon-btn" data-close aria-label="Schließen">✕</button></div>
+      </div>
+      <div class="dlg-body">${html}</div>
+    </div>
+  </dialog>`;
+
+  const dlg = dialogRoot.querySelector("dialog");
+  dialogRoot.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => dlg.close()));
+  dlg.addEventListener("close", () => {
+    // Nur aufräumen, wenn nicht direkt ein anderes Dialog-Fenster geöffnet wurde.
+    if (dialogRoot.querySelector("dialog") === dlg) dialogRoot.innerHTML = "";
+  });
+  if (after) after(dialogRoot, dlg);
+  dlg.showModal();
+}
+
+function openDayDialog(date) {
+  state.selectedDate = date;
+  const events = (state.calendarEvents || []).filter((e) => e.date === date);
+  const sessions = (state.trainingSessions || []).filter((s) => s.date === date);
+  const blocks = (state.calendarBlocks || []).filter((b) => b.date === date);
+
+  const rows = [
+    ...events.map(
+      (e) => `<li class="day-row" style="--c:${esc(eventColor(e))}">
+        <span class="day-time">${e.all_day ? "Ganztägig" : esc(timeRange(e.start_time, e.end_time))}</span>
+        <div class="day-main">
+          <strong>${esc(e.title)}</strong>
+          ${e.location ? `<span class="muted small">${esc(e.location)}</span>` : ""}
+        </div>
+        <div class="row-actions">
+          <button class="icon-btn" data-panel-edit="${e.id}" title="Bearbeiten">✎</button>
+          <button class="icon-btn danger" data-panel-del="${e.id}" title="Löschen">✕</button>
+        </div>
+      </li>`,
+    ),
+    ...sessions.map(
+      (s) => `<li class="day-row" style="--c:${esc(sportMeta(s.plan_sport).color)}">
+        <span class="day-time">${s.time ? esc(String(s.time).slice(0, 5)) : "Ganztägig"}</span>
+        <div class="day-main">
+          <strong>${esc(s.plan_name)}</strong>
+          <span class="muted small">Training${s.notes ? ` · ${esc(s.notes.slice(0, 60))}` : ""}</span>
+        </div>
+      </li>`,
+    ),
+    ...blocks.map(
+      (b) => `<li class="day-row" style="--c:${esc(kindColor(b.kind))}">
+        <span class="day-time">${esc(b.start_time)}–${esc(b.end_time)}</span>
+        <div class="day-main">
+          <strong>${esc(b.title)}</strong>
+          <span class="muted small">${kindLabel(b.kind)}</span>
+        </div>
+      </li>`,
+    ),
+  ].join("");
+
+  openPanel({
+    title: fmtDate(date, "long"),
+    actions: `<button type="button" class="icon-btn day-add" data-panel-add title="Termin hinzufügen" aria-label="Termin hinzufügen">+</button>`,
+    html: rows ? `<ul class="list day-list">${rows}</ul>` : empty("Nichts an diesem Tag."),
+    after: (root, dlg) => {
+      root.querySelector("[data-panel-add]").addEventListener("click", () => {
+        dlg.close();
+        openEventDialog(null, date);
+      });
+      root.querySelectorAll("[data-panel-edit]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const found = events.find((e) => e.id === Number(b.dataset.panelEdit));
+          if (!found) return;
+          dlg.close();
+          openEventDialog(found);
+        });
+      });
+      root.querySelectorAll("[data-panel-del]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          if (!confirm("Diesen Termin wirklich löschen?")) return;
+          try {
+            await send(`/events/${Number(b.dataset.panelDel)}`, "DELETE");
+            toast("Termin gelöscht");
+            dlg.close();
+            await renderView();
+          } catch (err) {
+            toast(err.message, "err");
+          }
+        });
+      });
+    },
+  });
 }
 
 /* ---------------- Planer ---------------- */
@@ -2619,6 +2800,24 @@ document.addEventListener("click", async (e) => {
         state.month = new Date(now.getFullYear(), now.getMonth(), 1);
         state.selectedDate = todayISO();
         await renderView();
+        break;
+      }
+
+      case "cal-prev":
+      case "cal-next":
+        state.calWeekStart = addDaysISO(state.calWeekStart, action === "cal-prev" ? -7 : 7);
+        await renderView();
+        break;
+
+      case "cal-today":
+        state.calWeekStart = mondayISO(todayISO());
+        state.selectedDate = todayISO();
+        await renderView();
+        break;
+
+      case "day-open": {
+        const date = el.dataset.date;
+        if (date) openDayDialog(date);
         break;
       }
 

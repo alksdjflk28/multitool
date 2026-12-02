@@ -1908,6 +1908,291 @@ a {
   color: var(--c, var(--green));
 }
 
+/* ---------- Kalender: Wochenansicht ---------- */
+
+.wk-card {
+  padding: 12px 12px 8px;
+}
+
+.wk {
+  --wk-gutter: 58px;
+  --wk-hour-h: 48px;
+}
+
+.wk-head {
+  display: grid;
+  grid-template-columns: var(--wk-gutter) repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.wk-day-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px 8px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.wk-wd {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.wk-date {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 19px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wk-day-head:hover .wk-date {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wk-day-head.today .wk-date {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.wk-allday {
+  display: grid;
+  grid-template-columns: var(--wk-gutter) repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  min-height: 28px;
+}
+
+.wk-gutter {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 5px 8px 4px 0;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.wk-allday-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 4px 5px;
+  border-left: 1px solid var(--line-soft);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.wk-chip {
+  font-size: 10.5px;
+  line-height: 1.35;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border-left: 3px solid var(--c, var(--accent));
+  background: color-mix(in srgb, var(--c, var(--accent)) 26%, transparent);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wk-scroll {
+  max-height: 600px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wk-body {
+  display: grid;
+  grid-template-columns: var(--wk-gutter) minmax(0, 1fr);
+}
+
+.wk-hours {
+  padding-top: 2px;
+}
+
+.wk-hour {
+  height: var(--wk-hour-h);
+  display: grid;
+  align-content: start;
+  justify-content: end;
+  padding-right: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-6px);
+}
+
+.wk-cols {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-left: 1px solid var(--line-soft);
+}
+
+.wk-col {
+  position: relative;
+  height: calc(24 * var(--wk-hour-h));
+  border-left: 1px solid var(--line-soft);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--line-soft) 0 1px,
+    transparent 1px var(--wk-hour-h)
+  );
+  cursor: pointer;
+}
+
+.wk-cols .wk-col:first-child {
+  border-left: 0;
+}
+
+.wk-col.today {
+  background-color: rgba(124, 156, 255, 0.045);
+}
+
+.wk-ev {
+  position: absolute;
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  padding: 4px 6px;
+  border: 0;
+  border-left: 3px solid color-mix(in srgb, var(--c, var(--accent)) 65%, #fff);
+  border-radius: 6px;
+  background: var(--c, var(--accent));
+  color: #fff;
+  text-align: left;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  z-index: 1;
+}
+
+.wk-ev:hover {
+  filter: brightness(1.1);
+  z-index: 2;
+}
+
+.wk-ev strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wk-ev span {
+  font-size: 10.5px;
+  opacity: 0.92;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wk-ev.training {
+  background: color-mix(in srgb, var(--c, var(--green)) 78%, #111);
+}
+
+.wk-ev-dot {
+  position: absolute;
+  left: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c, var(--danger));
+  transform: translateY(-4px);
+  z-index: 2;
+}
+
+.wk-ev-dot::after {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 3.5px;
+  width: 64px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--c, var(--danger));
+  opacity: 0.85;
+}
+
+.dlg-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.day-add {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.day-list {
+  display: grid;
+  gap: 6px;
+}
+
+.day-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--c, var(--accent));
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.day-time {
+  min-width: 84px;
+  padding-top: 1px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-main {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .wk {
+    --wk-gutter: 44px;
+    --wk-hour-h: 44px;
+  }
+
+  .wk-scroll {
+    max-height: 70vh;
+  }
+
+  .wk-date {
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+  }
+
+  .wk-wd {
+    font-size: 9.5px;
+  }
+
+  .day-time {
+    min-width: 64px;
+  }
+}
+
 .sport-dot {
   width: 6px;
   height: 6px;
