@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "bun --hot src/dev.ts",
-    "start": "bun src/dev.ts"
+    "start": "bun src/dev.ts",
+    "build:vercel": "bunx esbuild vercel/entry.ts --bundle --platform=node --target=node20 --format=esm --outfile=api/index.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1"
