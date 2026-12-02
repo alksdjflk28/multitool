@@ -2390,9 +2390,18 @@ export async function handleRequest(req: Request): Promise<Response> {
       url.pathname.startsWith("/api/") ||
       url.pathname.startsWith("/.netlify/functions/api");
     res = isApi ? await handleApi(req, url) : json({ error: "Nicht gefunden." }, 404);
-  } catch (err) {
+  } catch (err: any) {
     if (err instanceof HttpError) {
       res = json({ error: err.message }, err.status);
+    } else if (err?.code === "25006" || err?.code === "42501") {
+      console.error("[server] Datenbank schreibgeschützt:", err);
+      res = json(
+        {
+          error:
+            "Die Datenbank ist schreibgeschützt (Neon Read Replica?). Bitte in Netlify den Primary-Verbindungsstring als DATABASE_URL eintragen.",
+        },
+        503,
+      );
     } else {
       console.error("[server]", err);
       res = json({ error: "Interner Serverfehler." }, 500);
