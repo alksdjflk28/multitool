@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,7 @@ class ReminderSettingsActivity : Activity() {
     private lateinit var checkButton: Button
     private lateinit var logoutButton: Button
     private lateinit var batteryButton: Button
+    private lateinit var notifyButton: Button
     private val scope = CoroutineScope(Dispatchers.Main)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,7 +118,7 @@ class ReminderSettingsActivity : Activity() {
             textSize = 23f
         })
         root.addView(TextView(this).apply {
-            text = "Meldungen für Termine, Aufgaben und Training. Die App prüft etwa alle 15 Minuten."
+            text = "Meldungen für Termine, Aufgaben und Training. Die App prüft alle 10 Minuten, auch bei geschlossener App."
             setTextColor(Color.parseColor("#8B93A7"))
             textSize = 13f
             setPadding(0, dp(6), 0, dp(6))
@@ -154,6 +156,10 @@ class ReminderSettingsActivity : Activity() {
         batteryButton.setOnClickListener { askBatteryExemption() }
         root.addView(batteryButton)
 
+        notifyButton = button("Benachrichtigungen prüfen", false)
+        notifyButton.setOnClickListener { openNotificationSettings() }
+        root.addView(notifyButton)
+
         logoutButton = button("Abmelden", false)
         logoutButton.setOnClickListener { logout() }
         root.addView(logoutButton)
@@ -166,7 +172,7 @@ class ReminderSettingsActivity : Activity() {
         root.addView(statusView)
 
         root.addView(TextView(this).apply {
-            text = "Die App prüft automatisch etwa alle 15 Minuten, auch im Hintergrund. Der Knopf „Jetzt prüfen“ ist nur zum Testen. Damit Android nicht dazwischenfunkt, „Hintergrund erlauben (Akku)“ antippen."
+            text = "Die App prüft automatisch alle 10 Minuten, auch im Hintergrund. Der Knopf „Jetzt prüfen“ ist nur zum Testen. Damit Android nicht dazwischenfunkt, „Hintergrund erlauben (Akku)“ antippen und Benachrichtigungen erlauben."
             setTextColor(Color.parseColor("#5A6274"))
             textSize = 12f
             setPadding(0, dp(10), 0, 0)
@@ -198,16 +204,44 @@ class ReminderSettingsActivity : Activity() {
         } else {
             "noch nicht"
         }
-        statusView.text =
-            "Angemeldet als ${Prefs.username(this)}.\nAutomatische Prüfung: etwa alle 15 Minuten.\nLetzte Prüfung: $whenText.\nServer: ${Prefs.server(this)}"
+        val user = Prefs.username(this).ifEmpty { "deinem Konto" }
+        val result = Prefs.status(this).ifEmpty { "noch kein Ergebnis" }
+        val notifications = if (NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            "erlaubt"
+        } else {
+            "blockiert"
+        }
+        statusView.text = "Angemeldet als $user.\n" +
+            "Automatische Prüfung: alle 10 Minuten.\n" +
+            "Letzte Prüfung: $whenText.\n" +
+            "Ergebnis: $result\n" +
+            "Benachrichtigungen: $notifications\n" +
+            "Server: ${Prefs.server(this)}"
         checkButton.isEnabled = true
         logoutButton.isEnabled = true
         batteryButton.isEnabled = !isBatteryExempt()
+        notifyButton.isEnabled = notifications != "erlaubt"
     }
 
     private fun isBatteryExempt(): Boolean {
         val pm = getSystemService(PowerManager::class.java) ?: return false
         return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+        } catch (_: Exception) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        }
     }
 
     private fun askBatteryExemption() {

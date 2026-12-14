@@ -25,6 +25,12 @@ object Prefs {
         sp(ctx).edit().putLong("last_check", value).apply()
     }
 
+    fun status(ctx: Context): String = sp(ctx).getString("status", "") ?: ""
+
+    fun setStatus(ctx: Context, value: String) {
+        sp(ctx).edit().putString("status", value).apply()
+    }
+
     fun clear(ctx: Context) {
         sp(ctx).edit().remove("token").apply()
     }

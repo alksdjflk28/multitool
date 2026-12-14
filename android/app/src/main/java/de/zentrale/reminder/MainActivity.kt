@@ -124,10 +124,7 @@ class MainActivity : Activity() {
                     ReminderWorker.schedule(this)
                 }
                 ReminderWorker.runNow(this)
-            } else if (onLogin && Prefs.token(this).isNotEmpty()) {
-                Prefs.clear(this)
-                ReminderWorker.cancel(this)
-                ReminderAlarm.cancel(this)
+                ReminderAlarm.schedule(this)
             }
         }
     }
