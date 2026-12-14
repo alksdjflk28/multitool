@@ -2,11 +2,15 @@ package de.zentrale.reminder
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
@@ -34,6 +38,7 @@ class ReminderSettingsActivity : Activity() {
     private lateinit var loginButton: Button
     private lateinit var checkButton: Button
     private lateinit var logoutButton: Button
+    private lateinit var batteryButton: Button
     private val scope = CoroutineScope(Dispatchers.Main)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +47,13 @@ class ReminderSettingsActivity : Activity() {
         askNotificationPermission()
         setContentView(buildUi())
         refreshStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
         if (Prefs.token(this).isNotEmpty()) {
+            ReminderAlarm.schedule(this)
             ReminderWorker.schedule(this)
             ReminderWorker.runNow(this)
         }
@@ -131,12 +142,17 @@ class ReminderSettingsActivity : Activity() {
         loginButton.setOnClickListener { login() }
         root.addView(loginButton)
 
-        checkButton = button("Jetzt prüfen", false)
+        checkButton = button("Jetzt prüfen (Test)", false)
         checkButton.setOnClickListener {
             ReminderWorker.runNow(this)
+            ReminderAlarm.schedule(this)
             toast("Prüfung gestartet")
         }
         root.addView(checkButton)
+
+        batteryButton = button("Hintergrund erlauben (Akku)", false)
+        batteryButton.setOnClickListener { askBatteryExemption() }
+        root.addView(batteryButton)
 
         logoutButton = button("Abmelden", false)
         logoutButton.setOnClickListener { logout() }
@@ -150,7 +166,7 @@ class ReminderSettingsActivity : Activity() {
         root.addView(statusView)
 
         root.addView(TextView(this).apply {
-            text = "Hinweis: Android kann Prüfläufe verzögern, wenn das Handy Strom spart. Für pünktliche Meldungen die App von der Akku-Optimierung ausnehmen."
+            text = "Die App prüft automatisch etwa alle 15 Minuten, auch im Hintergrund. Der Knopf „Jetzt prüfen“ ist nur zum Testen. Damit Android nicht dazwischenfunkt, „Hintergrund erlauben (Akku)“ antippen."
             setTextColor(Color.parseColor("#5A6274"))
             textSize = 12f
             setPadding(0, dp(10), 0, 0)
@@ -183,9 +199,32 @@ class ReminderSettingsActivity : Activity() {
             "noch nicht"
         }
         statusView.text =
-            "Angemeldet als ${Prefs.username(this)}.\nLetzte Prüfung: $whenText.\nServer: ${Prefs.server(this)}"
+            "Angemeldet als ${Prefs.username(this)}.\nAutomatische Prüfung: etwa alle 15 Minuten.\nLetzte Prüfung: $whenText.\nServer: ${Prefs.server(this)}"
         checkButton.isEnabled = true
         logoutButton.isEnabled = true
+        batteryButton.isEnabled = !isBatteryExempt()
+    }
+
+    private fun isBatteryExempt(): Boolean {
+        val pm = getSystemService(PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun askBatteryExemption() {
+        if (isBatteryExempt()) {
+            toast("Akku-Optimierung ist schon aus.")
+            return
+        }
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
     }
 
     private fun login() {
@@ -231,6 +270,7 @@ class ReminderSettingsActivity : Activity() {
                 passField.setText("")
                 refreshStatus()
                 ReminderWorker.schedule(this@ReminderSettingsActivity)
+                ReminderAlarm.schedule(this@ReminderSettingsActivity)
                 ReminderWorker.runNow(this@ReminderSettingsActivity)
                 toast("Erinnerungen sind aktiv")
             } else {
@@ -251,6 +291,7 @@ class ReminderSettingsActivity : Activity() {
     private fun logout() {
         Prefs.clear(this)
         ReminderWorker.cancel(this)
+        ReminderAlarm.cancel(this)
         refreshStatus()
         toast("Abgemeldet. Erinnerungen sind aus.")
     }

@@ -21,10 +21,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Notifications.ensureChannel(this)
         askNotificationPermission()
-        if (Prefs.token(this).isNotEmpty()) {
-            ReminderWorker.schedule(this)
-            ReminderWorker.runNow(this)
-        }
 
         title = "Zentrale"
         web = WebView(this)
@@ -53,6 +49,15 @@ class MainActivity : Activity() {
             web.restoreState(savedInstanceState)
         } else {
             web.loadUrl(Prefs.server(this))
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Prefs.token(this).isNotEmpty()) {
+            ReminderAlarm.schedule(this)
+            ReminderWorker.schedule(this)
+            ReminderWorker.runNow(this)
         }
     }
 
