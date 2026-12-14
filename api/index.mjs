@@ -5442,6 +5442,7 @@ var INSERT_ID_TABLES = /* @__PURE__ */ new Set([
   "tasks",
   "plan_blocks",
   "goals",
+  "year_goals",
   "training_plans",
   "exercises",
   "training_sessions",
@@ -5600,6 +5601,19 @@ CREATE TABLE IF NOT EXISTS goals (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_goals_week ON goals(week_start);
+
+CREATE TABLE IF NOT EXISTS year_goals (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  year INTEGER NOT NULL,
+  month INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  done INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_year_goals_user ON year_goals(user_id, year, month);
 
 CREATE TABLE IF NOT EXISTS training_plans (
   id SERIAL PRIMARY KEY,
@@ -6260,6 +6274,7 @@ var OWNERSHIP_QUERIES = {
   tasks: "SELECT 1 FROM tasks WHERE id = ? AND user_id = ?",
   plan_blocks: "SELECT 1 FROM plan_blocks WHERE id = ? AND user_id = ?",
   goals: "SELECT 1 FROM goals WHERE id = ? AND user_id = ?",
+  year_goals: "SELECT 1 FROM year_goals WHERE id = ? AND user_id = ?",
   training_plans: "SELECT 1 FROM training_plans WHERE id = ? AND user_id = ?",
   training_targets: "SELECT 1 FROM training_targets WHERE id = ? AND user_id = ?",
   training_weeks: "SELECT 1 FROM training_weeks WHERE id = ? AND user_id = ?",
@@ -6287,6 +6302,10 @@ async function exportAll(userId) {
     tasks: await q("SELECT * FROM tasks WHERE user_id = ? ORDER BY id", userId),
     plans: await q("SELECT * FROM plan_blocks WHERE user_id = ? ORDER BY id", userId),
     goals: await q("SELECT * FROM goals WHERE user_id = ? ORDER BY id", userId),
+    yearGoals: await q(
+      "SELECT * FROM year_goals WHERE user_id = ? ORDER BY year, month, id",
+      userId
+    ),
     training: await q("SELECT * FROM training_plans WHERE user_id = ? ORDER BY id", userId),
     weeks: await q(
       "SELECT * FROM training_weeks WHERE user_id = ? ORDER BY position, id",
@@ -6327,6 +6346,7 @@ async function importAll(data, userId) {
   const tasks = Array.isArray(data.tasks) ? data.tasks.slice(0, 2e4) : [];
   const plans = Array.isArray(data.plans) ? data.plans.slice(0, 2e4) : [];
   const goals = Array.isArray(data.goals) ? data.goals.slice(0, 2e4) : [];
+  const yearGoals = Array.isArray(data.yearGoals) ? data.yearGoals.slice(0, 2e4) : [];
   const training = Array.isArray(data.training) ? data.training.slice(0, 5e3) : [];
   const weeks = Array.isArray(data.weeks) ? data.weeks.slice(0, 2e4) : [];
   const workouts = Array.isArray(data.workouts) ? data.workouts.slice(0, 5e4) : [];
@@ -6340,6 +6360,7 @@ async function importAll(data, userId) {
     await db.query("DELETE FROM tasks WHERE user_id = ?").run(userId);
     await db.query("DELETE FROM plan_blocks WHERE user_id = ?").run(userId);
     await db.query("DELETE FROM goals WHERE user_id = ?").run(userId);
+    await db.query("DELETE FROM year_goals WHERE user_id = ?").run(userId);
     await db.query("DELETE FROM training_targets WHERE user_id = ?").run(userId);
     await db.query("DELETE FROM categories WHERE user_id = ?").run(userId);
     const catMap = /* @__PURE__ */ new Map();
@@ -6439,6 +6460,29 @@ async function importAll(data, userId) {
       try {
         const f = goalFields(g, true);
         await insGoal.run(f.week_start, f.title, userId, g?.done ? 1 : 0, nowISO(), nowISO());
+      } catch {
+      }
+    }
+    const insYearGoal = db.query(
+      "INSERT INTO year_goals (user_id, year, month, title, notes, done, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    for (const g of yearGoals) {
+      try {
+        const year = Number(g?.year);
+        const month = Number(g?.month);
+        const title = str(g?.title, 160);
+        if (!title || !Number.isInteger(year) || year < 2e3 || year > 2100) continue;
+        if (!Number.isInteger(month) || month < 1 || month > 12) continue;
+        await insYearGoal.run(
+          userId,
+          year,
+          month,
+          title,
+          str(g?.notes, 2e3),
+          g?.done ? 1 : 0,
+          nowISO(),
+          nowISO()
+        );
       } catch {
       }
     }
@@ -6619,6 +6663,7 @@ async function importAll(data, userId) {
     tasks: tasks.length,
     plans: plans.length,
     goals: goals.length,
+    yearGoals: yearGoals.length,
     training: training.length,
     weeks: weeks.length,
     workouts: workouts.length,
@@ -6864,6 +6909,83 @@ define("DELETE", "/goals/:id", async ({ params, user }) => {
   const id = Number(params[0]);
   await requireOwned("goals", id, user.id);
   await db.query("DELETE FROM goals WHERE id = ?").run(id);
+  return json({ ok: true });
+});
+var YEAR_GOAL_YEAR = 2027;
+function monthStart(year, month) {
+  return `${year}-${pad(month)}-01`;
+}
+function monthIsOpen(year, month) {
+  return todayISO() < monthStart(year, month);
+}
+function checkYearMonth(year, month) {
+  const y = Number(year);
+  const m = Number(month);
+  if (!Number.isInteger(y) || y < 2e3 || y > 2100) throw new HttpError(400, "Ung\xFCltiges Jahr.");
+  if (!Number.isInteger(m) || m < 1 || m > 12) throw new HttpError(400, "Ung\xFCltiger Monat.");
+  return { year: y, month: m };
+}
+define("GET", "/year-goals", async ({ url, user }) => {
+  const { year } = checkYearMonth(url.searchParams.get("year") ?? YEAR_GOAL_YEAR, 1);
+  return json(
+    await db.query(
+      "SELECT * FROM year_goals WHERE year = ? AND user_id = ? ORDER BY month, done, id"
+    ).all(year, user.id)
+  );
+});
+define(
+  "POST",
+  "/year-goals",
+  async ({ body, user }) => {
+    const title = str(body.title, 160);
+    if (!title) throw new HttpError(400, "Bitte ein Ziel angeben.");
+    const notes = str(body.notes, 2e3);
+    const { year, month } = checkYearMonth(body.year ?? YEAR_GOAL_YEAR, body.month);
+    if (!monthIsOpen(year, month)) {
+      throw new HttpError(403, "Dieser Monat hat begonnen. Ziele sind gesperrt.");
+    }
+    const info = await db.query(
+      "INSERT INTO year_goals (user_id, year, month, title, notes, done, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)"
+    ).run(user.id, year, month, title, notes, nowISO(), nowISO());
+    return json(
+      await db.query("SELECT * FROM year_goals WHERE id = ?").get(Number(info.lastInsertRowid)),
+      201
+    );
+  },
+  true
+);
+define(
+  "PATCH",
+  "/year-goals/:id",
+  async ({ body, params, user }) => {
+    const id = Number(params[0]);
+    await requireOwned("year_goals", id, user.id);
+    const row = await db.query("SELECT * FROM year_goals WHERE id = ?").get(id);
+    if (!monthIsOpen(row.year, row.month)) {
+      throw new HttpError(403, "Dieser Monat hat begonnen. Ziele sind gesperrt.");
+    }
+    const fields = {};
+    if ("title" in body) {
+      const title = str(body.title, 160);
+      if (!title) throw new HttpError(400, "Bitte ein Ziel angeben.");
+      fields.title = title;
+    }
+    if ("notes" in body) fields.notes = str(body.notes, 2e3);
+    if ("done" in body) fields.done = body.done ? 1 : 0;
+    if (!Object.keys(fields).length) throw new HttpError(400, "Keine \xC4nderung.");
+    await updateRow("year_goals", id, fields);
+    return json(await db.query("SELECT * FROM year_goals WHERE id = ?").get(id));
+  },
+  true
+);
+define("DELETE", "/year-goals/:id", async ({ params, user }) => {
+  const id = Number(params[0]);
+  await requireOwned("year_goals", id, user.id);
+  const row = await db.query("SELECT * FROM year_goals WHERE id = ?").get(id);
+  if (!monthIsOpen(row.year, row.month)) {
+    throw new HttpError(403, "Dieser Monat hat begonnen. Ziele sind gesperrt.");
+  }
+  await db.query("DELETE FROM year_goals WHERE id = ?").run(id);
   return json({ ok: true });
 });
 define("GET", "/training", async ({ user }) => {

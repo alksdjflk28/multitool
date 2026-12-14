@@ -31,6 +31,13 @@ const MONTHS = [
   "Juli", "August", "September", "Oktober", "November", "Dezember",
 ];
 
+const YEAR_GOAL_YEAR = 2027;
+
+// Ziele lassen sich nur bis zum Anfang des jeweiligen Monats ändern.
+function monthLocked(month, year = YEAR_GOAL_YEAR) {
+  return todayISO() >= `${year}-${pad2(month)}-01`;
+}
+
 function fmtDate(s, style = "short") {
   if (!s) return "";
   const d = parseISO(s);
@@ -253,6 +260,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 6"/></svg>',
   training:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/></svg>',
+  yearGoals:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>',
   chevron:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
 };
@@ -263,6 +272,7 @@ const NAV = [
   { id: "planner", label: "Planer" },
   { id: "training", label: "Training" },
   { id: "todos", label: "Todos" },
+  { id: "yearGoals", label: "Ziele 2027" },
   { id: "admin", label: "Verwaltung" },
 ];
 
@@ -294,6 +304,8 @@ const state = {
   openSegments: new Set(),
   trainingTab: "wochen",
   collapsedWeeks: new Set(),
+  yearGoals: [],
+  dashboardWidgets: null,
 };
 
 async function loadCategories() {
@@ -519,6 +531,7 @@ async function renderView() {
     else if (state.view === "planner") await renderPlanner();
     else if (state.view === "training") await renderTraining();
     else if (state.view === "todos") await renderTodos();
+    else if (state.view === "yearGoals") await renderYearGoals();
     else if (state.view === "admin") await renderAdmin();
   } catch (err) {
     if (err.message === "Nicht angemeldet") return;
@@ -619,9 +632,82 @@ function syncGreeting() {
   el.textContent = `${greetingForHour(new Date().getHours())}, ${state.user.username}`;
 }
 
+const DASH_WIDGET_KEY = "zentrale.dashboardWidgets";
+
+const DASH_WIDGETS = [
+  { id: "stats", label: "Kennzahlen", group: "Übersicht" },
+  { id: "today", label: "Heute", group: "Kalender" },
+  { id: "upcoming", label: "Demnächst", group: "Kalender" },
+  { id: "tasks", label: "Aufgaben", group: "Todos" },
+  { id: "weekGoals", label: "Wochenziele", group: "Planer" },
+  { id: "training", label: "Nächste Trainingseinheiten", group: "Training" },
+  { id: "yearGoals", label: `Monatsziele ${YEAR_GOAL_YEAR}`, group: `Ziele ${YEAR_GOAL_YEAR}` },
+];
+
+const DEFAULT_DASH_WIDGETS = ["stats", "today", "tasks", "upcoming", "weekGoals"];
+
+function loadDashWidgets() {
+  try {
+    const raw = localStorage.getItem(`${DASH_WIDGET_KEY}.${state.user?.id ?? "anon"}`);
+    if (!raw) return [...DEFAULT_DASH_WIDGETS];
+    const ids = JSON.parse(raw);
+    if (!Array.isArray(ids)) return [...DEFAULT_DASH_WIDGETS];
+    return ids.filter((id) => DASH_WIDGETS.some((w) => w.id === id));
+  } catch {
+    return [...DEFAULT_DASH_WIDGETS];
+  }
+}
+
+function saveDashWidgets(ids) {
+  state.dashboardWidgets = ids;
+  try {
+    localStorage.setItem(
+      `${DASH_WIDGET_KEY}.${state.user?.id ?? "anon"}`,
+      JSON.stringify(ids),
+    );
+  } catch {
+    /* Speichern ist optional */
+  }
+}
+
+function openWidgetsDialog() {
+  if (!state.dashboardWidgets) state.dashboardWidgets = loadDashWidgets();
+  openDialog({
+    title: "Widgets der Übersicht",
+    body: `
+      <p class="full muted small">Diese Bausteine kommen aus den Reitern. Wähle aus, was auf der Übersicht erscheint.</p>
+      <div class="full widget-list">
+        ${DASH_WIDGETS.map(
+          (w) => `<label class="widget-row">
+            <input type="checkbox" name="wg-${w.id}" ${state.dashboardWidgets.includes(w.id) ? "checked" : ""}>
+            <span>${esc(w.label)}</span>
+            <span class="chip">${esc(w.group)}</span>
+          </label>`,
+        ).join("")}
+      </div>`,
+    submit: async (fd, form) => {
+      const ids = DASH_WIDGETS.filter(
+        (w) => form.querySelector(`[name="wg-${w.id}"]`)?.checked,
+      ).map((w) => w.id);
+      saveDashWidgets(ids);
+      await renderDashboard();
+      toast(
+        ids.length ? `${plural(ids.length, "Widget", "Widgets")} gespeichert` : "Alle Widgets entfernt",
+      );
+    },
+  });
+}
+
 async function renderDashboard() {
   const date = todayISO();
-  const d = await api(`/dashboard?date=${date}`);
+  if (!state.dashboardWidgets) state.dashboardWidgets = loadDashWidgets();
+  const has = (id) => state.dashboardWidgets.includes(id);
+
+  const [d, sessions, yearGoals] = await Promise.all([
+    api(`/dashboard?date=${date}`),
+    has("training") ? api(`/training-sessions?from=${date}&to=${addDaysISO(date, 14)}`) : [],
+    has("yearGoals") ? api(`/year-goals?year=${YEAR_GOAL_YEAR}`) : [],
+  ]);
   const greet = greetingForHour(new Date().getHours());
 
   const timeOf = (item) => {
@@ -635,6 +721,139 @@ async function renderDashboard() {
     ...(d.todaySessions || []).map((s) => ({ ...s, _type: "training" })),
   ].sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
 
+  const cards = {
+    stats: () => `
+      <div class="stat-grid dw-wide">
+        <div class="stat"><span class="stat-label">Offene Aufgaben</span><span class="stat-value">${d.stats.openTasks}${d.stats.overdue ? ` <em>${d.stats.overdue} überfällig</em>` : ""}</span></div>
+        <div class="stat"><span class="stat-label">Termine heute</span><span class="stat-value">${d.stats.todayEvents}</span></div>
+        <div class="stat"><span class="stat-label">Fokuszeit heute</span><span class="stat-value">${fmtMinutes(d.stats.focusMinutes)}</span></div>
+        <div class="stat"><span class="stat-label">Wochenziele</span><span class="stat-value">${d.stats.goalsDone} <em>von ${d.stats.goalsTotal}</em></span></div>
+      </div>`,
+
+    today: () => `
+      <section class="card">
+        <div class="card-head"><h2>Heute</h2><button class="link" data-action="nav" data-view="calendar">Kalender</button></div>
+        ${
+          timeline.length
+            ? `<ul class="timeline">${timeline
+                .map((item) => {
+                  const isBlock = item._type === "block";
+                  const isTraining = item._type === "training";
+                  const time = isBlock
+                    ? `${item.start_time}–${item.end_time}`
+                    : isTraining
+                      ? item.time || "Training"
+                      : item.all_day
+                        ? "Ganztägig"
+                        : item.start_time
+                          ? `${item.start_time}${item.end_time ? "–" + item.end_time : ""}`
+                          : "Offen";
+                  const barColor = isBlock
+                    ? kindColor(item.kind)
+                    : isTraining
+                      ? sportMeta(item.plan_sport).color
+                      : item.category_color || "#7c9cff";
+                  return `<li class="tl">
+                    <span class="tl-time">${esc(time)}</span>
+                    <span class="tl-bar" style="background:${esc(barColor)}"></span>
+                    <span class="tl-body">
+                      <span class="tl-title">${esc(item.plan_name || item.title)}</span>
+                      ${isBlock ? `<span class="chip">${kindLabel(item.kind)}</span>` : ""}
+                      ${isTraining ? `<span class="chip"><i style="background:${sportMeta(item.plan_sport).color}"></i>${sportMeta(item.plan_sport).label}</span>` : ""}
+                      ${!isBlock && !isTraining && item.category_name ? `<span class="chip"><i style="background:${esc(item.category_color)}"></i>${esc(item.category_name)}</span>` : ""}
+                      ${item.location ? `<span class="muted small">${esc(item.location)}</span>` : ""}
+                    </span>
+                  </li>`;
+                })
+                .join("")}</ul>`
+            : empty("Heute ist nichts eingetragen.")
+        }
+      </section>`,
+
+    tasks: () => `
+      <section class="card">
+        <div class="card-head"><h2>Aufgaben</h2><button class="link" data-action="nav" data-view="todos">Alle ansehen</button></div>
+        ${d.openTasks.length ? `<ul class="list">${d.openTasks.map(taskRow).join("")}</ul>` : empty("Keine offenen Aufgaben. Sehr gut!")}
+      </section>`,
+
+    upcoming: () => `
+      <section class="card">
+        <div class="card-head"><h2>Demnächst</h2><span class="count">7 Tage</span></div>
+        ${
+          d.upcoming.length
+            ? `<ul class="list">${d.upcoming
+                .map(
+                  (e) => `<li class="entry" style="--c:${esc(e.category_color || "#7c9cff")}">
+                    <span class="entry-dot"></span>
+                    <div class="entry-main">
+                      <div class="entry-top"><strong>${esc(e.title)}</strong><span class="muted small">${fmtDate(e.date)}</span></div>
+                      <div class="task-meta">${e.all_day ? "Ganztägig" : esc(e.start_time || "")}${e.location ? ` · ${esc(e.location)}` : ""}</div>
+                    </div>
+                  </li>`,
+                )
+                .join("")}</ul>`
+            : empty("Keine Termine in den nächsten Tagen.")
+        }
+      </section>`,
+
+    weekGoals: () => `
+      <section class="card">
+        <div class="card-head"><h2>Wochenziele</h2><button class="link" data-action="nav" data-view="planner">Planer</button></div>
+        ${d.weekGoals.length ? `<ul class="list">${d.weekGoals.map(goalRow).join("")}</ul>` : empty("Noch keine Wochenziele.")}
+      </section>`,
+
+    training: () => `
+      <section class="card">
+        <div class="card-head"><h2>Training</h2><button class="link" data-action="nav" data-view="training">Alle ansehen</button></div>
+        ${
+          sessions.length
+            ? `<ul class="list">${sessions
+                .slice(0, 5)
+                .map(
+                  (s) => `<li class="task ${s.done ? "done" : ""}">
+                    <span class="dot" style="background:${sportMeta(s.plan_sport).color};margin-top:7px"></span>
+                    <div class="task-main">
+                      <span class="task-title">${esc(s.plan_name)}</span>
+                      <div class="task-meta">
+                        <span class="meta">${fmtDate(s.date, "short")}${s.time ? ` · ${esc(String(s.time).slice(0, 5))}` : ""}</span>
+                        <span class="chip"><i style="background:${sportMeta(s.plan_sport).color}"></i>${sportMeta(s.plan_sport).label}</span>
+                      </div>
+                    </div>
+                  </li>`,
+                )
+                .join("")}</ul>`
+            : empty("Keine Einheit in den nächsten 14 Tagen.")
+        }
+      </section>`,
+
+    yearGoals: () => {
+      const fromMonth =
+        new Date().getFullYear() < YEAR_GOAL_YEAR ? 1 : new Date().getMonth() + 1;
+      const list = yearGoals
+        .filter((g) => Number(g.month) >= fromMonth)
+        .sort((a, b) => a.month - b.month || Number(a.done) - Number(b.done))
+        .slice(0, 6);
+      const open = yearGoals.filter((g) => !g.done).length;
+      return `<section class="card">
+        <div class="card-head"><h2>Ziele ${YEAR_GOAL_YEAR}</h2><button class="link" data-action="nav" data-view="yearGoals">Alle ansehen</button></div>
+        <p class="muted small" style="margin-bottom:10px">${open} von ${yearGoals.length} offen</p>
+        ${
+          list.length
+            ? `<ul class="list">${list
+                .map(
+                  (g) => `<li class="task ${g.done ? "done" : ""}">
+                    <span class="month-tag">${esc(MONTHS[g.month - 1].slice(0, 3))}</span>
+                    <div class="task-main"><span class="task-title">${esc(g.title)}</span></div>
+                    ${g.done ? '<span class="muted small">erreicht</span>' : ""}
+                  </li>`,
+                )
+                .join("")}</ul>`
+            : empty(`Noch keine Ziele für ${YEAR_GOAL_YEAR}.`)
+        }
+      </section>`;
+    },
+  };
+
   const view = document.getElementById("view");
   view.innerHTML = `
     <div class="page-head">
@@ -644,92 +863,20 @@ async function renderDashboard() {
         <p class="sub">${plural(d.stats.openTasks, "offene Aufgabe", "offene Aufgaben")}${d.stats.overdue ? ` · ${d.stats.overdue} überfällig` : ""} · ${plural(d.stats.todayEvents, "Termin", "Termine")} heute</p>
       </div>
       <div class="head-actions">
+        <button class="btn" data-action="widgets-open" title="Widgets hinzufügen oder entfernen">Widgets</button>
         <button class="btn" data-action="event-new" data-date="${date}">+ Termin</button>
         <button class="btn" data-action="block-new" data-date="${date}">+ Planblock</button>
         <button class="btn btn-primary" data-action="task-new">+ Aufgabe</button>
       </div>
     </div>
 
-    <div class="stat-grid">
-      <div class="stat"><span class="stat-label">Offene Aufgaben</span><span class="stat-value">${d.stats.openTasks}${d.stats.overdue ? ` <em>${d.stats.overdue} überfällig</em>` : ""}</span></div>
-      <div class="stat"><span class="stat-label">Termine heute</span><span class="stat-value">${d.stats.todayEvents}</span></div>
-      <div class="stat"><span class="stat-label">Fokuszeit heute</span><span class="stat-value">${fmtMinutes(d.stats.focusMinutes)}</span></div>
-      <div class="stat"><span class="stat-label">Wochenziele</span><span class="stat-value">${d.stats.goalsDone} <em>von ${d.stats.goalsTotal}</em></span></div>
-    </div>
-
-    <div class="grid-2">
-      <div class="stack">
-        <section class="card">
-          <div class="card-head"><h2>Heute</h2><button class="link" data-action="nav" data-view="calendar">Kalender</button></div>
-          ${
-            timeline.length
-              ? `<ul class="timeline">${timeline
-                  .map((item) => {
-                    const isBlock = item._type === "block";
-                    const isTraining = item._type === "training";
-                    const time = isBlock
-                      ? `${item.start_time}–${item.end_time}`
-                      : isTraining
-                        ? item.time || "Training"
-                        : item.all_day
-                          ? "Ganztägig"
-                          : item.start_time
-                            ? `${item.start_time}${item.end_time ? "–" + item.end_time : ""}`
-                            : "Offen";
-                    const barColor = isBlock
-                      ? kindColor(item.kind)
-                      : isTraining
-                        ? sportMeta(item.plan_sport).color
-                        : item.category_color || "#7c9cff";
-                    return `<li class="tl">
-                      <span class="tl-time">${esc(time)}</span>
-                      <span class="tl-bar" style="background:${esc(barColor)}"></span>
-                      <span class="tl-body">
-                        <span class="tl-title">${esc(item.plan_name || item.title)}</span>
-                        ${isBlock ? `<span class="chip">${kindLabel(item.kind)}</span>` : ""}
-                        ${isTraining ? `<span class="chip"><i style="background:${sportMeta(item.plan_sport).color}"></i>${sportMeta(item.plan_sport).label}</span>` : ""}
-                        ${!isBlock && !isTraining && item.category_name ? `<span class="chip"><i style="background:${esc(item.category_color)}"></i>${esc(item.category_name)}</span>` : ""}
-                        ${item.location ? `<span class="muted small">${esc(item.location)}</span>` : ""}
-                      </span>
-                    </li>`;
-                  })
-                  .join("")}</ul>`
-              : empty("Heute ist nichts eingetragen.")
-          }
-        </section>
-
-        <section class="card">
-          <div class="card-head"><h2>Aufgaben</h2><button class="link" data-action="nav" data-view="todos">Alle ansehen</button></div>
-          ${d.openTasks.length ? `<ul class="list">${d.openTasks.map(taskRow).join("")}</ul>` : empty("Keine offenen Aufgaben. Sehr gut!")}
-        </section>
-      </div>
-
-      <div class="stack">
-        <section class="card">
-          <div class="card-head"><h2>Demnächst</h2><span class="count">7 Tage</span></div>
-          ${
-            d.upcoming.length
-              ? `<ul class="list">${d.upcoming
-                  .map(
-                    (e) => `<li class="entry" style="--c:${esc(e.category_color || "#7c9cff")}">
-                      <span class="entry-dot"></span>
-                      <div class="entry-main">
-                        <div class="entry-top"><strong>${esc(e.title)}</strong><span class="muted small">${fmtDate(e.date)}</span></div>
-                        <div class="task-meta">${e.all_day ? "Ganztägig" : esc(e.start_time || "")}${e.location ? ` · ${esc(e.location)}` : ""}</div>
-                      </div>
-                    </li>`,
-                  )
-                  .join("")}</ul>`
-              : empty("Keine Termine in den nächsten Tagen.")
-          }
-        </section>
-
-        <section class="card">
-          <div class="card-head"><h2>Wochenziele</h2><button class="link" data-action="nav" data-view="planner">Planer</button></div>
-          ${d.weekGoals.length ? `<ul class="list">${d.weekGoals.map(goalRow).join("")}</ul>` : empty("Noch keine Wochenziele.")}
-        </section>
-      </div>
-    </div>`;
+    ${
+      state.dashboardWidgets.length
+        ? `<div class="dash-grid">${state.dashboardWidgets
+            .map((id) => (cards[id] ? cards[id]() : ""))
+            .join("")}</div>`
+        : `<section class="card dash-empty">${empty("Keine Widgets ausgewählt.")}<button class="btn" data-action="widgets-open">Widgets hinzufügen</button></section>`
+    }`;
 }
 
 /* ---------------- Kalender ---------------- */
@@ -1067,6 +1214,94 @@ async function renderPlanner() {
         <button class="btn" type="submit">Hinzufügen</button>
       </form>
     </section>`;
+}
+
+/* ---------------- Ziele 2027 ---------------- */
+
+function yearGoalRow(g, locked) {
+  const done = !!g.done;
+  const check = locked
+    ? `<button class="check" disabled aria-pressed="${done}" aria-label="${done ? "Erreicht" : "Offen"}">${done ? ICONS.check : ""}</button>`
+    : `<button class="check" data-action="year-goal-toggle" data-id="${g.id}" data-done="${done ? 1 : 0}" aria-pressed="${done}" aria-label="Erreicht umschalten">${done ? ICONS.check : ""}</button>`;
+  return `<li class="task ${done ? "done" : ""}">
+    ${check}
+    <div class="task-main">
+      <span class="task-title">${esc(g.title)}</span>
+      ${g.notes ? `<span class="meta">${esc(g.notes.slice(0, 140))}</span>` : ""}
+    </div>
+    ${
+      locked
+        ? ""
+        : `<div class="row-actions">
+            <button class="icon-btn" data-action="year-goal-edit" data-id="${g.id}" title="Bearbeiten">✎</button>
+            <button class="icon-btn danger" data-action="year-goal-delete" data-id="${g.id}" title="Löschen">✕</button>
+          </div>`
+    }
+  </li>`;
+}
+
+function yearMonthCard(month) {
+  const goals = state.yearGoals.filter((g) => Number(g.month) === month);
+  const locked = monthLocked(month);
+  const done = goals.filter((g) => g.done).length;
+  return `<section class="card month-card ${locked ? "locked" : ""}">
+    <div class="card-head">
+      <h2>${MONTHS[month - 1]}<span class="count">${goals.length ? `${done}/${goals.length}` : "0"}</span></h2>
+      ${
+        locked
+          ? '<span class="lock-tag" title="Der Monat hat begonnen">gesperrt</span>'
+          : `<button class="icon-btn month-add" data-action="year-goal-new" data-month="${month}" title="Ziel für ${MONTHS[month - 1]} hinzufügen">+</button>`
+      }
+    </div>
+    ${
+      goals.length
+        ? `<ul class="list">${goals.map((g) => yearGoalRow(g, locked)).join("")}</ul>`
+        : `<p class="empty small-empty">${locked ? "Keine Ziele." : "Noch keine Ziele."}</p>`
+    }
+  </section>`;
+}
+
+async function renderYearGoals() {
+  state.yearGoals = await api(`/year-goals?year=${YEAR_GOAL_YEAR}`);
+  const goals = state.yearGoals;
+  const done = goals.filter((g) => g.done).length;
+  const firstOpen = Array.from({ length: 12 }, (_, i) => i + 1).find((m) => !monthLocked(m));
+  const view = document.getElementById("view");
+
+  view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Ziele</p>
+        <h1>Ziele ${YEAR_GOAL_YEAR}</h1>
+        <p class="sub">${plural(goals.length, "Ziel", "Ziele")} · ${done} erreicht · ${goals.length - done} offen</p>
+      </div>
+      <div class="head-actions">
+        ${firstOpen ? `<button class="btn btn-primary" data-action="year-goal-new" data-month="${firstOpen}">+ Ziel</button>` : ""}
+      </div>
+    </div>
+    <p class="muted small">Nach Monaten sortiert. Hinzufügen, bearbeiten und löschen geht bis zum Anfang des jeweiligen Monats.</p>
+    <div class="month-grid">${Array.from({ length: 12 }, (_, i) => yearMonthCard(i + 1)).join("")}</div>`;
+}
+
+function openYearGoalDialog(goal = null, month = null) {
+  const g = goal || { title: "", notes: "", month: month || 1 };
+  openDialog({
+    title: goal ? "Ziel bearbeiten" : "Neues Ziel",
+    body: `
+      <label class="full">Ziel<input name="title" maxlength="160" value="${esc(g.title)}" required placeholder="z. B. 10 km unter 50 Minuten"></label>
+      <label>Monat<select name="month" ${goal ? "disabled" : ""}>${MONTHS.map(
+        (m, i) =>
+          `<option value="${i + 1}" ${Number(g.month) === i + 1 ? "selected" : ""} ${!goal && monthLocked(i + 1) ? "disabled" : ""}>${m} ${YEAR_GOAL_YEAR}</option>`,
+      ).join("")}</select></label>
+      <label class="full">Notizen<textarea name="notes" rows="3" maxlength="2000" placeholder="Warum, wie, erster Schritt …">${esc(g.notes || "")}</textarea></label>`,
+    submit: async (fd) => {
+      const payload = { title: fd.get("title"), notes: fd.get("notes") };
+      if (goal) await send(`/year-goals/${goal.id}`, "PATCH", payload);
+      else await send("/year-goals", "POST", { ...payload, year: YEAR_GOAL_YEAR, month: Number(g.month) });
+      toast(goal ? "Ziel aktualisiert" : "Ziel angelegt");
+      await renderView();
+    },
+  });
 }
 
 /* ---------------- Training ---------------- */
@@ -2922,6 +3157,31 @@ document.addEventListener("click", async (e) => {
 
       case "goal-delete":
         await confirmDelete("Dieses Ziel wirklich löschen?", () => send(`/goals/${id}`, "DELETE"));
+        break;
+
+      case "year-goal-new":
+        openYearGoalDialog(null, Number(el.dataset.month) || 1);
+        break;
+
+      case "year-goal-edit": {
+        const found = state.yearGoals.find((g) => g.id === id);
+        if (found) openYearGoalDialog(found);
+        break;
+      }
+
+      case "year-goal-toggle":
+        await send(`/year-goals/${id}`, "PATCH", { done: el.dataset.done !== "1" });
+        await renderView();
+        break;
+
+      case "year-goal-delete":
+        await confirmDelete("Dieses Ziel wirklich löschen?", () =>
+          send(`/year-goals/${id}`, "DELETE"),
+        );
+        break;
+
+      case "widgets-open":
+        openWidgetsDialog();
         break;
 
       case "training-new":

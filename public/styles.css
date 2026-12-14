@@ -3020,3 +3020,125 @@ td .row-actions {
   }
 }
 
+
+/* ---------- Übersicht: Widgets ---------- */
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.dash-grid > .dw-wide {
+  grid-column: 1 / -1;
+}
+
+.dash-empty {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.widget-list {
+  display: grid;
+  gap: 6px;
+}
+
+.widget-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  font-size: 13.5px;
+}
+
+.widget-row input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.widget-row > span:nth-of-type(1) {
+  flex: 1;
+}
+
+/* ---------- Ziele 2027 ---------- */
+
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.month-card .card-head {
+  margin-bottom: 8px;
+}
+
+.month-card.locked {
+  opacity: 0.75;
+}
+
+.month-add {
+  font-size: 19px;
+  color: var(--accent);
+}
+
+.lock-tag {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  border: 1px solid var(--line-soft);
+  border-radius: 99px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.month-tag {
+  flex: none;
+  width: 38px;
+  padding-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.small-empty {
+  font-size: 12.5px;
+  padding: 2px 8px;
+}
+
+.check:disabled {
+  cursor: default;
+}
+
+.check:disabled:hover {
+  border-color: #394155;
+}
+
+@media (max-width: 1100px) {
+  .month-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .dash-grid {
+    grid-template-columns: 1fr;
+  }
+  .dash-grid > .dw-wide {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 620px) {
+  .month-grid {
+    grid-template-columns: 1fr;
+  }
+}

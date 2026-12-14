@@ -34,6 +34,7 @@ const INSERT_ID_TABLES = new Set([
   "tasks",
   "plan_blocks",
   "goals",
+  "year_goals",
   "training_plans",
   "exercises",
   "training_sessions",
@@ -202,6 +203,19 @@ CREATE TABLE IF NOT EXISTS goals (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_goals_week ON goals(week_start);
+
+CREATE TABLE IF NOT EXISTS year_goals (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  year INTEGER NOT NULL,
+  month INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  done INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_year_goals_user ON year_goals(user_id, year, month);
 
 CREATE TABLE IF NOT EXISTS training_plans (
   id SERIAL PRIMARY KEY,
