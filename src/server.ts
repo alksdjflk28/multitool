@@ -73,6 +73,13 @@ function color(v: unknown): string {
   return /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLowerCase() : "#7c9cff";
 }
 
+// Vorlauf in Minuten. 0 = keine Erinnerung. Maximal 60 Tage.
+function reminderMinutes(v: unknown): number {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(n, 60 * 24 * 60);
+}
+
 async function catId(v: unknown, userId: number): Promise<number | null> {
   const n = Number(v);
   if (!Number.isInteger(n) || n <= 0) return null;
@@ -288,6 +295,11 @@ async function eventFields(b: Record<string, any>, full = false, userId = 0) {
   if (full || "location" in b) out.location = str(b.location, 120);
   if (full || "notes" in b) out.notes = str(b.notes, 4000);
   if (full || "category_id" in b) out.category_id = await catId(b.category_id, userId);
+  if (full || "reminder_minutes" in b) {
+    out.reminder_minutes = reminderMinutes(b.reminder_minutes);
+    out.reminder_sent_at = "";
+  }
+  if ("date" in b || "start_time" in b || "all_day" in b) out.reminder_sent_at = "";
   return out;
 }
 
@@ -309,6 +321,11 @@ async function taskFields(b: Record<string, any>, full = false, userId = 0) {
   }
   if (full || "notes" in b) out.notes = str(b.notes, 4000);
   if (full || "category_id" in b) out.category_id = await catId(b.category_id, userId);
+  if (full || "reminder_minutes" in b) {
+    out.reminder_minutes = reminderMinutes(b.reminder_minutes);
+    out.reminder_sent_at = "";
+  }
+  if ("due_date" in b) out.reminder_sent_at = "";
   if ("done" in b) {
     out.done = b.done ? 1 : 0;
     out.done_at = b.done ? nowISO() : null;
@@ -440,6 +457,11 @@ async function sessionFields(b: Record<string, any>, full = false, userId = 0) {
     out.time = t;
   }
   if (full || "notes" in b) out.notes = str(b.notes, 1000);
+  if (full || "reminder_minutes" in b) {
+    out.reminder_minutes = reminderMinutes(b.reminder_minutes);
+    out.reminder_sent_at = "";
+  }
+  if ("date" in b || "time" in b) out.reminder_sent_at = "";
   if ("done" in b) out.done = b.done ? 1 : 0;
   return out;
 }
@@ -730,8 +752,8 @@ async function importAll(data: Record<string, any>, userId: number) {
     const mapCategory = (value: unknown) => catMap.get(Number(value)) ?? null;
 
     const insEvent = db.query(
-      `INSERT INTO events (title, notes, date, start_time, end_time, all_day, location, category_id, user_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO events (title, notes, date, start_time, end_time, all_day, location, reminder_minutes, category_id, user_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const e of events) {
       try {
@@ -744,6 +766,7 @@ async function importAll(data: Record<string, any>, userId: number) {
           f.end_time ?? "",
           f.all_day ?? 0,
           f.location ?? "",
+          f.reminder_minutes ?? 0,
           mapCategory(e?.category_id),
           userId,
           nowISO(),
@@ -755,8 +778,8 @@ async function importAll(data: Record<string, any>, userId: number) {
     }
 
     const insTask = db.query(
-      `INSERT INTO tasks (title, notes, due_date, priority, category_id, user_id, done, done_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (title, notes, due_date, priority, reminder_minutes, category_id, user_id, done, done_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const t of tasks) {
       try {
@@ -766,6 +789,7 @@ async function importAll(data: Record<string, any>, userId: number) {
           f.notes ?? "",
           f.due_date ?? "",
           f.priority ?? "normal",
+          f.reminder_minutes ?? 0,
           mapCategory(t?.category_id),
           userId,
           t?.done ? 1 : 0,
@@ -1009,15 +1033,15 @@ async function importAll(data: Record<string, any>, userId: number) {
     }
 
     const insSession = db.query(
-      `INSERT INTO training_sessions (plan_id, date, time, done, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO training_sessions (plan_id, date, time, reminder_minutes, done, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const s of sessions) {
       try {
         const planId = planMap.get(Number(s?.plan_id));
         if (!planId) continue;
         const f = await sessionFields({ ...s, plan_id: planId }, true, userId);
-        await insSession.run(planId, f.date, f.time ?? "", s?.done ? 1 : 0, f.notes ?? "", nowISO(), nowISO());
+        await insSession.run(planId, f.date, f.time ?? "", f.reminder_minutes ?? 0, s?.done ? 1 : 0, f.notes ?? "", nowISO(), nowISO());
       } catch {
         /* skip invalid row */
       }
@@ -1134,8 +1158,8 @@ define(
     const f = await eventFields(body, true, user.id);
     const info = await db
       .query(
-        `INSERT INTO events (title, notes, date, start_time, end_time, all_day, location, category_id, user_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO events (title, notes, date, start_time, end_time, all_day, location, reminder_minutes, category_id, user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         f.title,
@@ -1145,6 +1169,7 @@ define(
         f.end_time,
         f.all_day,
         f.location,
+        f.reminder_minutes ?? 0,
         f.category_id,
         user.id,
         nowISO(),
@@ -1186,14 +1211,15 @@ define(
     const done = body.done ? 1 : 0;
     const info = await db
       .query(
-        `INSERT INTO tasks (title, notes, due_date, priority, category_id, user_id, done, done_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (title, notes, due_date, priority, reminder_minutes, category_id, user_id, done, done_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         f.title,
         f.notes,
         f.due_date,
         f.priority,
+        f.reminder_minutes ?? 0,
         f.category_id,
         user.id,
         done,
@@ -1425,6 +1451,128 @@ define("DELETE", "/year-goals/:id", async ({ params, user }) => {
   }
   await db.query("DELETE FROM year_goals WHERE id = ?").run(id);
   return json({ ok: true });
+});
+
+/* Erinnerungen */
+
+// Die App rechnet in deutscher Ortszeit, damit "1 Std vorher" auch in Sommerzeit stimmt.
+function localNow(): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+}
+
+function shiftMinute(stamp: string, minutes: number) {
+  const dt = new Date(`${stamp.slice(0, 16)}:00Z`);
+  dt.setUTCMinutes(dt.getUTCMinutes() + minutes);
+  return dt.toISOString().slice(0, 16);
+}
+
+function itemTime(date: string, time: string) {
+  const d = isDate(date) ? date : todayISO();
+  const t = TIME_RE.test(time) ? time : "09:00";
+  return `${d}T${t}`;
+}
+
+function deStamp(stamp: string) {
+  const [date, time] = stamp.split("T");
+  const [y, m, d] = date.split("-");
+  return `${d}.${m}.${y}, ${time}`;
+}
+
+// Liefert fällige Erinnerungen und markiert sie danach als gesendet.
+define("GET", "/reminders/due", async ({ user }) => {
+  const now = localNow();
+  const oldest = shiftMinute(now, -180);
+  const items: {
+    kind: string;
+    id: number;
+    title: string;
+    body: string;
+    at: string;
+  }[] = [];
+  const sent: Record<string, number[]> = { events: [], tasks: [], training_sessions: [] };
+
+  const events = await db
+    .query(
+      "SELECT id, title, date, start_time, all_day, location, reminder_minutes FROM events WHERE user_id = ? AND reminder_minutes > 0 AND reminder_sent_at = ''",
+    )
+    .all(user.id);
+  for (const e of events as any[]) {
+    const at = itemTime(e.date, e.start_time);
+    const remindAt = shiftMinute(at, -Number(e.reminder_minutes));
+    if (remindAt > now || at < oldest) continue;
+    items.push({
+      kind: "event",
+      id: Number(e.id),
+      title: e.title,
+      body: `${e.all_day ? "Ganztägig" : "Termin"} am ${deStamp(at)}${e.location ? ` · ${e.location}` : ""}`,
+      at,
+    });
+    sent.events.push(Number(e.id));
+  }
+
+  const tasks = await db
+    .query(
+      "SELECT id, title, due_date, reminder_minutes FROM tasks WHERE user_id = ? AND done = 0 AND due_date <> '' AND reminder_minutes > 0 AND reminder_sent_at = ''",
+    )
+    .all(user.id);
+  for (const t of tasks as any[]) {
+    const at = itemTime(t.due_date, "09:00");
+    const remindAt = shiftMinute(at, -Number(t.reminder_minutes));
+    if (remindAt > now || at < oldest) continue;
+    items.push({
+      kind: "task",
+      id: Number(t.id),
+      title: t.title,
+      body: `Aufgabe bis ${deStamp(at)}`,
+      at,
+    });
+    sent.tasks.push(Number(t.id));
+  }
+
+  const sessions = await db
+    .query(
+      `SELECT s.id, s.date, s.time, s.reminder_minutes, p.name FROM training_sessions s
+         JOIN training_plans p ON p.id = s.plan_id
+        WHERE p.user_id = ? AND s.done = 0 AND s.reminder_minutes > 0 AND s.reminder_sent_at = ''`,
+    )
+    .all(user.id);
+  for (const s of sessions as any[]) {
+    const at = itemTime(s.date, s.time);
+    const remindAt = shiftMinute(at, -Number(s.reminder_minutes));
+    if (remindAt > now || at < oldest) continue;
+    items.push({
+      kind: "training",
+      id: Number(s.id),
+      title: s.name,
+      body: `Training am ${deStamp(at)}`,
+      at,
+    });
+    sent.training_sessions.push(Number(s.id));
+  }
+
+  items.sort((a, b) => a.at.localeCompare(b.at));
+  const list = items.slice(0, 20);
+  const taken = new Set(list.map((i) => `${i.kind}:${i.id}`));
+  const stamp = nowISO();
+  for (const [table, ids] of Object.entries(sent)) {
+    for (const id of ids) {
+      const kind = table === "training_sessions" ? "training" : table === "events" ? "event" : "task";
+      if (!taken.has(`${kind}:${id}`)) continue;
+      await db.query(`UPDATE ${table} SET reminder_sent_at = ? WHERE id = ?`).run(stamp, id);
+    }
+  }
+
+  return json({ now, timezone: "Europe/Berlin", items: list });
 });
 
 /* Training */
@@ -2005,10 +2153,10 @@ define(
     const f = await sessionFields(body, true, user.id);
     const info = await db
       .query(
-        `INSERT INTO training_sessions (plan_id, date, time, done, notes, created_at, updated_at)
-         VALUES (?, ?, ?, 0, ?, ?, ?)`,
+        `INSERT INTO training_sessions (plan_id, date, time, reminder_minutes, done, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
       )
-      .run(f.plan_id, f.date, f.time, f.notes, nowISO(), nowISO());
+      .run(f.plan_id, f.date, f.time, f.reminder_minutes ?? 0, f.notes, nowISO(), nowISO());
     return json(
       await db.query(`${SESSION_Q} WHERE s.id = ?`).get(Number(info.lastInsertRowid)),
       201,

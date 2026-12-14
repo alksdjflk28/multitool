@@ -76,6 +76,46 @@ function toMin(t) {
   return h * 60 + m;
 }
 
+/* Erinnerungen: freie Vorlaufzeit in Minuten, 0 = keine. */
+
+function reminderHtml(minutes) {
+  const m = Number(minutes) || 0;
+  let value = m;
+  let unit = "minutes";
+  if (m && m % 1440 === 0) {
+    value = m / 1440;
+    unit = "days";
+  } else if (m && m % 60 === 0) {
+    value = m / 60;
+    unit = "hours";
+  }
+  return `<label class="full">Erinnerung
+    <span class="reminder-row">
+      <input type="number" name="reminder_value" min="0" max="86400" step="1" value="${m ? value : ""}" placeholder="0 = keine">
+      <select name="reminder_unit" aria-label="Einheit">
+        <option value="minutes" ${unit === "minutes" ? "selected" : ""}>Minuten</option>
+        <option value="hours" ${unit === "hours" ? "selected" : ""}>Stunden</option>
+        <option value="days" ${unit === "days" ? "selected" : ""}>Tage</option>
+      </select>
+    </span>
+    <span class="muted small">Meldung kommt über die Android-App. <a href="/zentrale-erinnerungen.apk">App laden</a></span>
+  </label>`;
+}
+
+function readReminder(fd) {
+  const value = Math.max(0, Math.round(Number(fd.get("reminder_value")) || 0));
+  const factor = { minutes: 1, hours: 60, days: 1440 }[String(fd.get("reminder_unit"))] || 1;
+  return Math.min(value * factor, 86400);
+}
+
+function reminderLabel(minutes) {
+  const m = Number(minutes) || 0;
+  if (!m) return "";
+  if (m % 1440 === 0) return `${m / 1440} ${m / 1440 === 1 ? "Tag" : "Tage"} vorher`;
+  if (m % 60 === 0) return `${m / 60} ${m / 60 === 1 ? "Stunde" : "Stunden"} vorher`;
+  return `${m} ${m === 1 ? "Minute" : "Minuten"} vorher`;
+}
+
 const KINDS = {
   fokus: { label: "Fokus", color: "#7c9cff" },
   arbeit: { label: "Arbeit", color: "#4ec9a8" },
@@ -554,6 +594,7 @@ function taskRow(t) {
       <div class="task-meta">
         ${t.due_date ? `<span class="meta ${overdue ? "danger" : ""}">${overdue ? "Überfällig · " : "bis "}${fmtDate(t.due_date, "day")}</span>` : ""}
         ${t.priority && t.priority !== "normal" ? `<span class="chip priority-${t.priority}">${PRIORITIES[t.priority]}</span>` : ""}
+        ${t.reminder_minutes ? `<span class="chip bell">🔔 ${esc(reminderLabel(t.reminder_minutes))}</span>` : ""}
         ${t.category_name ? `<span class="chip"><i style="background:${esc(t.category_color)}"></i>${esc(t.category_name)}</span>` : ""}
         ${t.notes ? `<span class="meta">${esc(t.notes.slice(0, 90))}</span>` : ""}
       </div>
@@ -575,7 +616,14 @@ function eventRow(e) {
       <div class="entry-top"><strong>${esc(e.title)}</strong><span class="muted small">${esc(time)}</span></div>
       ${e.location ? `<p class="muted small">${esc(e.location)}</p>` : ""}
       ${e.notes ? `<p class="entry-notes">${esc(e.notes)}</p>` : ""}
-      ${e.category_name ? `<div class="task-meta"><span class="chip"><i style="background:${esc(e.category_color)}"></i>${esc(e.category_name)}</span></div>` : ""}
+      ${
+        e.category_name || e.reminder_minutes
+          ? `<div class="task-meta">
+              ${e.reminder_minutes ? `<span class="chip bell">🔔 ${esc(reminderLabel(e.reminder_minutes))}</span>` : ""}
+              ${e.category_name ? `<span class="chip"><i style="background:${esc(e.category_color)}"></i>${esc(e.category_name)}</span>` : ""}
+            </div>`
+          : ""
+      }
     </div>
     <div class="row-actions">
       <button class="icon-btn" data-action="event-edit" data-id="${e.id}" title="Bearbeiten">✎</button>
@@ -1099,6 +1147,7 @@ function openDayDialog(date) {
         <div class="day-main">
           <strong>${esc(e.title)}</strong>
           ${e.location ? `<span class="muted small">${esc(e.location)}</span>` : ""}
+          ${e.reminder_minutes ? `<span class="muted small">🔔 ${esc(reminderLabel(e.reminder_minutes))}</span>` : ""}
         </div>
         <div class="row-actions">
           <button class="icon-btn" data-panel-edit="${e.id}" title="Bearbeiten">✎</button>
@@ -1112,6 +1161,7 @@ function openDayDialog(date) {
         <div class="day-main">
           <strong>${esc(s.plan_name)}</strong>
           <span class="muted small">Training${s.notes ? ` · ${esc(s.notes.slice(0, 60))}` : ""}</span>
+          ${s.reminder_minutes ? `<span class="muted small">🔔 ${esc(reminderLabel(s.reminder_minutes))}</span>` : ""}
         </div>
       </li>`,
     ),
@@ -1325,6 +1375,7 @@ function sessionRow(s) {
       <div class="task-meta">
         <span class="meta">${fmtDate(s.date, "short")}${s.time ? ` · ${esc(s.time)}` : ""}</span>
         <span class="chip"><i style="background:${sportMeta(s.plan_sport).color}"></i>${sportMeta(s.plan_sport).label}</span>
+        ${s.reminder_minutes ? `<span class="chip bell">🔔 ${esc(reminderLabel(s.reminder_minutes))}</span>` : ""}
         ${s.notes ? `<span class="meta">${esc(s.notes.slice(0, 80))}</span>` : ""}
       </div>
     </div>
@@ -2157,6 +2208,7 @@ async function openSessionDialog({ date = null, session = null, planId = null, n
         .join("")}</select></label>
       <label>Datum<input type="date" name="date" value="${esc(s.date)}" required></label>
       <label>Uhrzeit<input type="time" name="time" value="${esc(s.time || "")}"></label>
+      ${reminderHtml(s.reminder_minutes)}
       <label class="full">Notizen<textarea name="notes" rows="2" maxlength="1000">${esc(s.notes || "")}</textarea></label>`,
     submit: async (fd) => {
       const payload = {
@@ -2164,6 +2216,7 @@ async function openSessionDialog({ date = null, session = null, planId = null, n
         date: fd.get("date"),
         time: fd.get("time"),
         notes: fd.get("notes"),
+        reminder_minutes: readReminder(fd),
       };
       if (session) await send(`/training-sessions/${session.id}`, "PATCH", payload);
       else await send("/training-sessions", "POST", payload);
@@ -2812,6 +2865,7 @@ function openEventDialog(event = null, date = null) {
       <label class="check-row"><input type="checkbox" name="all_day" ${e.all_day ? "checked" : ""}> Ganztägig</label>
       <label class="time-field">Von<input type="time" name="start_time" value="${esc(e.start_time || "")}"></label>
       <label class="time-field">Bis<input type="time" name="end_time" value="${esc(e.end_time || "")}"></label>
+      ${reminderHtml(e.reminder_minutes)}
       <label class="full">Kategorie<select name="category_id">${categoryOptions(e.category_id)}</select></label>
       <label class="full">Ort<input name="location" maxlength="120" value="${esc(e.location || "")}"></label>
       <label class="full">Notizen<textarea name="notes" rows="3" maxlength="4000">${esc(e.notes || "")}</textarea></label>`,
@@ -2826,6 +2880,7 @@ function openEventDialog(event = null, date = null) {
         category_id: fd.get("category_id") || null,
         location: fd.get("location"),
         notes: fd.get("notes"),
+        reminder_minutes: readReminder(fd),
       };
       if (event) await send(`/events/${event.id}`, "PATCH", payload);
       else await send("/events", "POST", payload);
@@ -2855,6 +2910,7 @@ function openTaskDialog(task = null) {
     body: `
       <label class="full">Titel<input name="title" maxlength="160" value="${esc(t.title)}" required></label>
       <label>Fällig am<input type="date" name="due_date" value="${esc(t.due_date || "")}"></label>
+      ${reminderHtml(t.reminder_minutes)}
       <label>Priorität<select name="priority">
         ${Object.entries(PRIORITIES)
           .map(
@@ -2872,6 +2928,7 @@ function openTaskDialog(task = null) {
         priority: fd.get("priority"),
         category_id: fd.get("category_id") || null,
         notes: fd.get("notes"),
+        reminder_minutes: readReminder(fd),
       };
       if (task) await send(`/tasks/${task.id}`, "PATCH", payload);
       else await send("/tasks", "POST", payload);

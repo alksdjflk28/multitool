@@ -3142,3 +3142,24 @@ td .row-actions {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Erinnerungen ---------- */
+
+.reminder-row {
+  display: flex;
+  gap: 8px;
+}
+
+.reminder-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.reminder-row select {
+  width: 130px;
+  flex: none;
+}
+
+.chip.bell {
+  color: var(--text);
+}

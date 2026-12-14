@@ -329,6 +329,14 @@ CREATE INDEX IF NOT EXISTS idx_training_weeks_user ON training_weeks(user_id);
 ALTER TABLE training_workouts ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES training_plans(id) ON DELETE SET NULL;
 UPDATE training_workouts w SET plan_id = wk.plan_id FROM training_weeks wk
   WHERE wk.id = w.week_id AND w.plan_id IS NULL;
+
+-- Erinnerungen: Minuten vor dem Termin, 0 = keine. reminder_sent_at verhindert Doppel-Meldungen.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS reminder_minutes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_minutes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS reminder_minutes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE training_sessions ADD COLUMN IF NOT EXISTS reminder_sent_at TEXT NOT NULL DEFAULT '';
 `;
 
 let schemaReady: Promise<void> | null = null;
