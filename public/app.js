@@ -98,7 +98,7 @@ function reminderHtml(minutes) {
         <option value="days" ${unit === "days" ? "selected" : ""}>Tage</option>
       </select>
     </span>
-    <span class="muted small">Meldung kommt über die Android-App. <a href="/zentrale-erinnerungen.apk">App laden</a></span>
+    <span class="muted small">Meldung kommt über die Android-App. <a href="/zentrale.apk">App laden</a></span>
   </label>`;
 }
 
@@ -2458,6 +2458,7 @@ async function renderAdmin() {
       : []),
     ["account", "Konto"],
     ["data", "Daten"],
+    ["app", "App"],
   ];
   if (!tabs.some(([id]) => id === state.adminTab)) state.adminTab = "entries";
 
@@ -2620,6 +2621,28 @@ async function renderAdminBody() {
         </div>
       </div>`;
     bindAccountForms();
+  } else if (state.adminTab === "app") {
+    body.innerHTML = `
+      <div class="settings">
+        <div class="card">
+          <h2>Zentrale als App</h2>
+          <p class="hint">Die ganze Website als Android-App. Gleiche Daten, gleicher Login.</p>
+          <div class="head-actions" style="margin-bottom:14px">
+            <a class="btn btn-primary" href="/zentrale.apk" download>App herunterladen (APK)</a>
+          </div>
+          <ol class="app-steps">
+            <li>Auf diesen Knopf tippen und die Datei herunterladen.</li>
+            <li>Die Datei antippen. Android fragt nach der Erlaubnis für unbekannte Apps – für „Chrome“ oder „Dateien“ erlauben.</li>
+            <li>„Trotzdem installieren“ wählen und die App öffnen.</li>
+            <li>Mit Benutzername und Passwort anmelden. Fertig.</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h2>Erinnerungen</h2>
+          <p class="hint">In der App oben rechts „Erinnerungen“ öffnen und einmal anmelden. Danach kommen Meldungen für Termine, Aufgaben und Training. Android darf die Benachrichtigungen nicht blockieren.</p>
+          <p class="hint">Die App ist nicht im Play Store. Ein Update lädst du hier erneut herunter und installierst es über die alte Version.</p>
+        </div>
+      </div>`;
   } else {
     const c = state.entries;
     body.innerHTML = `

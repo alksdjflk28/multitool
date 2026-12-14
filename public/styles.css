@@ -3163,3 +3163,18 @@ td .row-actions {
 .chip.bell {
   color: var(--text);
 }
+
+/* ---------- Verwaltung: App ---------- */
+
+.app-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.app-steps li::marker {
+  color: var(--accent);
+}
