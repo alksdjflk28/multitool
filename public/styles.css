@@ -3178,3 +3178,223 @@ td .row-actions {
 .app-steps li::marker {
   color: var(--accent);
 }
+
+/* ---------- Menü: mobil eingeklappt, klappt von links raus ---------- */
+
+.mobile-bar,
+.nav-backdrop,
+.nav-close {
+  display: none;
+}
+
+.mobile-bar .brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.nav-toggle {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 17px;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: 1fr;
+    padding-top: 54px;
+  }
+
+  .mobile-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 54px;
+    z-index: 220;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: rgba(11, 13, 18, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .mobile-bar strong {
+    font-size: 15px;
+    letter-spacing: -0.01em;
+  }
+
+  .nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 230;
+    background: rgba(5, 7, 11, 0.62);
+    backdrop-filter: blur(2px);
+  }
+
+  .shell.nav-open .nav-backdrop {
+    display: block;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    height: 100%;
+    width: min(280px, 86vw);
+    z-index: 240;
+    padding: 20px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+    box-shadow: 30px 0 70px -40px rgba(0, 0, 0, 0.95);
+  }
+
+  .shell.nav-open .sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.2s ease;
+  }
+
+  .sidebar .brand small {
+    display: block;
+  }
+
+  .nav {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .nav-item {
+    padding: 11px 12px;
+    font-size: 14.5px;
+  }
+
+  .nav-item .nav-icon {
+    display: grid;
+  }
+
+  .sidebar-foot {
+    margin-top: auto;
+    margin-left: 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--line-soft);
+    display: grid;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .sidebar-foot .user div {
+    display: block;
+  }
+
+  .sidebar-foot .btn {
+    padding: 8px 12px;
+  }
+
+  .nav-close {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: 14px;
+    right: 12px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  /* Einträge-Tabelle: keine Seitwärts-Scrollerei, sondern Karten. */
+  .table-wrap {
+    border: 0;
+    overflow: visible;
+  }
+
+  table {
+    min-width: 0;
+    display: block;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  tbody tr {
+    display: grid;
+    gap: 5px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  tbody tr:hover {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  tbody td {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+
+  tbody td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    width: 78px;
+    color: var(--muted);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  tbody td.title-cell {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    font-weight: 600;
+  }
+
+  tbody td.title-cell::before {
+    width: 78px;
+  }
+
+  tbody td[data-label="Aktionen"] {
+    margin-top: 2px;
+    justify-content: flex-end;
+  }
+
+  tbody td[data-label="Aktionen"]::before {
+    content: none;
+  }
+}

@@ -528,7 +528,14 @@ function renderSetup() {
 function renderShell() {
   app.innerHTML = `
     <div class="shell">
+      <header class="mobile-bar">
+        <button class="nav-toggle" data-action="nav-toggle" aria-label="Menü öffnen" aria-expanded="false">☰</button>
+        <span class="brand-mark">Z</span>
+        <strong>Zentrale</strong>
+      </header>
+      <div class="nav-backdrop" data-action="nav-close"></div>
       <aside class="sidebar">
+        <button class="nav-close" data-action="nav-close" aria-label="Menü schließen">✕</button>
         <div class="brand"><span class="brand-mark">Z</span><div><strong>Zentrale</strong><small>Alles an einem Ort</small></div></div>
         <nav class="nav">
           ${NAV.map(
@@ -557,8 +564,17 @@ function setActiveNav() {
 
 function go(view) {
   state.view = view;
+  closeNav();
   setActiveNav();
   renderView();
+}
+
+function closeNav() {
+  const shell = document.querySelector(".shell");
+  if (!shell) return;
+  shell.classList.remove("nav-open");
+  const toggle = document.querySelector(".nav-toggle");
+  if (toggle) toggle.setAttribute("aria-expanded", "false");
 }
 
 async function renderView() {
@@ -2700,13 +2716,13 @@ function renderEntriesTable() {
       ${rows
         .map(
           (r) => `<tr>
-            <td><span class="type-badge">${TYPE_LABEL[r.type]}</span></td>
-            <td class="title-cell" title="${esc(r.title)}">${esc(r.title)}</td>
-            <td>${r.date ? fmtDate(r.date, "day") : "–"}</td>
-            <td class="muted small">${esc(r.detail || "")}</td>
-            <td>${r.category ? `<span class="chip"><i style="background:${esc(r.color)}"></i>${esc(r.category)}</span>` : "–"}</td>
-            <td><span class="${r.done ? "status-done" : "status-open"}">${esc(r.status)}</span></td>
-            <td>
+            <td data-label="Typ"><span class="type-badge">${TYPE_LABEL[r.type]}</span></td>
+            <td class="title-cell" data-label="Titel" title="${esc(r.title)}">${esc(r.title)}</td>
+            <td data-label="Datum">${r.date ? fmtDate(r.date, "day") : "–"}</td>
+            <td class="muted small" data-label="Detail">${esc(r.detail || "")}</td>
+            <td data-label="Kategorie">${r.category ? `<span class="chip"><i style="background:${esc(r.color)}"></i>${esc(r.category)}</span>` : "–"}</td>
+            <td data-label="Status"><span class="${r.done ? "status-done" : "status-open"}">${esc(r.status)}</span></td>
+            <td data-label="Aktionen">
               <div class="row-actions">
                 <button class="icon-btn" data-action="entry-edit" data-type="${r.type}" data-id="${r.id}" title="Bearbeiten">✎</button>
                 <button class="icon-btn danger" data-action="entry-delete" data-type="${r.type}" data-id="${r.id}" title="Löschen">✕</button>
@@ -3075,6 +3091,19 @@ document.addEventListener("click", async (e) => {
     switch (action) {
       case "nav":
         go(el.dataset.view);
+        break;
+
+      case "nav-toggle": {
+        const shell = document.querySelector(".shell");
+        if (!shell) break;
+        const open = !shell.classList.contains("nav-open");
+        shell.classList.toggle("nav-open", open);
+        el.setAttribute("aria-expanded", String(open));
+        break;
+      }
+
+      case "nav-close":
+        closeNav();
         break;
 
       case "auth-register":
