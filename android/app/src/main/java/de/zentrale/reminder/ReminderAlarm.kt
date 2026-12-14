@@ -14,6 +14,8 @@ import android.os.Build
 class ReminderAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext
+        // Dienst wieder anwerfen, falls Android ihn beendet hat.
+        ReminderService.start(app)
         val pending = goAsync()
         Thread {
             try {

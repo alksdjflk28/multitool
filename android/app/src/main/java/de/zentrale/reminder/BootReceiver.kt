@@ -10,6 +10,7 @@ class BootReceiver : BroadcastReceiver() {
         if (Prefs.token(context).isNotEmpty()) {
             ReminderAlarm.schedule(context)
             ReminderWorker.schedule(context)
+            ReminderService.start(context)
         }
     }
 }

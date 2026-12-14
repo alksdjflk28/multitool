@@ -31,6 +31,12 @@ object Prefs {
         sp(ctx).edit().putString("status", value).apply()
     }
 
+    fun flag(ctx: Context, name: String): Boolean = sp(ctx).getBoolean(name, false)
+
+    fun setFlag(ctx: Context, name: String, value: Boolean) {
+        sp(ctx).edit().putBoolean(name, value).apply()
+    }
+
     fun clear(ctx: Context) {
         sp(ctx).edit().remove("token").apply()
     }

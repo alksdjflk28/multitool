@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowInsets
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -95,6 +97,26 @@ class MainActivity : Activity() {
             ReminderAlarm.schedule(this)
             ReminderWorker.schedule(this)
             ReminderWorker.runNow(this)
+            ensureBackgroundAllowed()
+        }
+    }
+
+    /** Dienst starten und einmalig den Akku-Dialog zeigen, damit die Minutenprüfung durchläuft. */
+    private fun ensureBackgroundAllowed() {
+        ReminderService.start(this)
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        if (Prefs.flag(this, "battery_asked")) return
+        Prefs.setFlag(this, "battery_asked", true)
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        } catch (_: Exception) {
+            // Kein Dialog verfügbar: Knopf in den Einstellungen bleibt.
         }
     }
 
@@ -122,9 +144,11 @@ class MainActivity : Activity() {
                     Prefs.save(this, Prefs.server(this), user, token)
                     ReminderAlarm.schedule(this)
                     ReminderWorker.schedule(this)
+                    ensureBackgroundAllowed()
                 }
                 ReminderWorker.runNow(this)
                 ReminderAlarm.schedule(this)
+                ReminderService.start(this)
             }
         }
     }
@@ -177,12 +201,38 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /** Fragt beim Start automatisch nach der Erlaubnis für Meldungen. */
     private fun askNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+        if (Build.VERSION.SDK_INT < 33) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         ) {
+            return
+        }
+        if (!Prefs.flag(this, "notif_asked")) {
+            Prefs.setFlag(this, "notif_asked", true)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        } else if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        } else if (!Prefs.flag(this, "notif_settings_opened")) {
+            Prefs.setFlag(this, "notif_settings_opened", true)
+            openNotificationSettings()
+        }
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+        } catch (_: Exception) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
         }
     }
 }

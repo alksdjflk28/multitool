@@ -58,6 +58,7 @@ class ReminderSettingsActivity : Activity() {
             ReminderAlarm.schedule(this)
             ReminderWorker.schedule(this)
             ReminderWorker.runNow(this)
+            ReminderService.start(this)
         }
     }
 
@@ -118,7 +119,7 @@ class ReminderSettingsActivity : Activity() {
             textSize = 23f
         })
         root.addView(TextView(this).apply {
-            text = "Meldungen für Termine, Aufgaben und Training. Die App prüft alle 10 Minuten, auch bei geschlossener App."
+            text = "Meldungen für Termine, Aufgaben und Training. Die App prüft jede Minute, auch bei geschlossener App."
             setTextColor(Color.parseColor("#8B93A7"))
             textSize = 13f
             setPadding(0, dp(6), 0, dp(6))
@@ -148,6 +149,7 @@ class ReminderSettingsActivity : Activity() {
         checkButton.setOnClickListener {
             ReminderWorker.runNow(this)
             ReminderAlarm.schedule(this)
+            ReminderService.start(this)
             toast("Prüfung gestartet")
         }
         root.addView(checkButton)
@@ -172,7 +174,7 @@ class ReminderSettingsActivity : Activity() {
         root.addView(statusView)
 
         root.addView(TextView(this).apply {
-            text = "Die App prüft automatisch alle 10 Minuten, auch im Hintergrund. Der Knopf „Jetzt prüfen“ ist nur zum Testen. Damit Android nicht dazwischenfunkt, „Hintergrund erlauben (Akku)“ antippen und Benachrichtigungen erlauben."
+            text = "Die App prüft automatisch jede Minute, auch im Hintergrund. Der Knopf „Jetzt prüfen“ ist nur zum Testen. Damit Android nicht dazwischenfunkt, „Hintergrund erlauben (Akku)“ antippen."
             setTextColor(Color.parseColor("#5A6274"))
             textSize = 12f
             setPadding(0, dp(10), 0, 0)
@@ -212,7 +214,7 @@ class ReminderSettingsActivity : Activity() {
             "blockiert"
         }
         statusView.text = "Angemeldet als $user.\n" +
-            "Automatische Prüfung: alle 10 Minuten.\n" +
+            "Automatische Prüfung: jede Minute.\n" +
             "Letzte Prüfung: $whenText.\n" +
             "Ergebnis: $result\n" +
             "Benachrichtigungen: $notifications\n" +
@@ -306,6 +308,7 @@ class ReminderSettingsActivity : Activity() {
                 ReminderWorker.schedule(this@ReminderSettingsActivity)
                 ReminderAlarm.schedule(this@ReminderSettingsActivity)
                 ReminderWorker.runNow(this@ReminderSettingsActivity)
+                ReminderService.start(this@ReminderSettingsActivity)
                 toast("Erinnerungen sind aktiv")
             } else {
                 val message = try {
@@ -326,6 +329,7 @@ class ReminderSettingsActivity : Activity() {
         Prefs.clear(this)
         ReminderWorker.cancel(this)
         ReminderAlarm.cancel(this)
+        ReminderService.stop(this)
         refreshStatus()
         toast("Abgemeldet. Erinnerungen sind aus.")
     }
