@@ -3187,11 +3187,11 @@ td .row-actions {
   display: none;
 }
 
-.mobile-bar .brand-mark {
+.brand-logo {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  font-size: 13px;
+  display: block;
 }
 
 .nav-toggle {

@@ -530,7 +530,7 @@ function renderShell() {
     <div class="shell">
       <header class="mobile-bar">
         <button class="nav-toggle" data-action="nav-toggle" aria-label="Menü öffnen" aria-expanded="false">☰</button>
-        <span class="brand-mark">Z</span>
+        <img class="brand-logo" src="/favicon.svg" alt="Zentrale Logo">
         <strong>Zentrale</strong>
       </header>
       <div class="nav-backdrop" data-action="nav-close"></div>
@@ -2652,6 +2652,10 @@ async function renderAdminBody() {
             <li>„Trotzdem installieren“ wählen und die App öffnen.</li>
             <li>Mit Benutzername und Passwort anmelden. Fertig.</li>
           </ol>
+          <div class="head-actions" style="margin-top:14px">
+            <a class="btn btn-ghost" href="zentrale://reminders">Erinnerungen einrichten</a>
+          </div>
+          <p class="hint" style="margin-top:10px">Der Knopf „Erinnerungen einrichten“ öffnet nur in der App die Einstellungen für Meldungen und Akku. In der App melden sich die Erinnerungen automatisch mit deinem Login an.</p>
         </div>
         <div class="card">
           <h2>Erinnerungen</h2>

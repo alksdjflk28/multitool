@@ -2,13 +2,16 @@ package de.zentrale.reminder
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
+import android.view.WindowInsets
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,8 +25,8 @@ class MainActivity : Activity() {
         Notifications.ensureChannel(this)
         askNotificationPermission()
 
-        title = "Zentrale"
         web = WebView(this)
+        web.setBackgroundColor(Color.parseColor("#0B0D12"))
         setContentView(web)
 
         web.settings.apply {
@@ -35,12 +38,45 @@ class MainActivity : Activity() {
             builtInZoomControls = false
         }
 
+        applyWindowInsets()
+
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url
-                val ownHost = Uri.parse(Prefs.server(this@MainActivity)).host
-                if (url.host == ownHost) return false
-                startActivity(Intent(Intent.ACTION_VIEW, url))
+                return handleUrl(request.url)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                return handleUrl(Uri.parse(url))
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                view.postDelayed({ syncLogin() }, 1200)
+            }
+        }
+
+        // Ohne WebChromeClient zeigt Android keine confirm()-Dialoge an.
+        // Dann würde z. B. "Eintrag löschen?" stillschweigend abgebrochen.
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                val r = result ?: return false
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> r.confirm() }
+                    .setOnCancelListener { r.cancel() }
+                    .show()
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                val r = result ?: return false
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> r.confirm() }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> r.cancel() }
+                    .setOnCancelListener { r.cancel() }
+                    .show()
                 return true
             }
         }
@@ -54,6 +90,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (this::web.isInitialized) web.postDelayed({ syncLogin() }, 600)
         if (Prefs.token(this).isNotEmpty()) {
             ReminderAlarm.schedule(this)
             ReminderWorker.schedule(this)
@@ -61,23 +98,66 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 1, 0, "Neu laden")
-        menu.add(0, 2, 1, "Erinnerungen")
-        return true
+    /** Übernimmt den Login der Website, damit Erinnerungen ohne zweite Anmeldung laufen. */
+    private fun syncLogin() {
+        if (!this::web.isInitialized) return
+        val script =
+            "(function(){try{" +
+                "var t=sessionStorage.getItem('zentrale_session_token')||'';" +
+                "var el=document.querySelector('.sidebar-foot .user strong');" +
+                "var u=el?el.textContent.trim():'';" +
+                "var login=!!document.getElementById('login-form');" +
+                "return 'T:'+encodeURIComponent(t)+'|U:'+encodeURIComponent(u)+'|'+(login?'L':'');" +
+                "}catch(e){return 'T:'}})()"
+        web.evaluateJavascript(script) { raw ->
+            val text = (raw ?: "").trim().removeSurrounding("\"")
+            if (!text.startsWith("T:")) return@evaluateJavascript
+            val parts = text.split("|")
+            val token = Uri.decode(parts.getOrNull(0)?.removePrefix("T:") ?: "")
+            val user = Uri.decode(parts.getOrNull(1)?.removePrefix("U:") ?: "")
+            val onLogin = parts.getOrNull(2) == "L"
+
+            if (token.isNotEmpty()) {
+                if (token != Prefs.token(this) || (user.isNotEmpty() && user != Prefs.username(this))) {
+                    Prefs.save(this, Prefs.server(this), user, token)
+                    ReminderAlarm.schedule(this)
+                    ReminderWorker.schedule(this)
+                }
+                ReminderWorker.runNow(this)
+            } else if (onLogin && Prefs.token(this).isNotEmpty()) {
+                Prefs.clear(this)
+                ReminderWorker.cancel(this)
+                ReminderAlarm.cancel(this)
+            }
+        }
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            1 -> {
-                web.reload()
-                true
+    private fun handleUrl(url: Uri): Boolean {
+        if (url.scheme == "zentrale") {
+            when (url.host) {
+                "reminders" -> startActivity(Intent(this, ReminderSettingsActivity::class.java))
+                "reload" -> web.reload()
             }
-            2 -> {
-                startActivity(Intent(this, ReminderSettingsActivity::class.java))
-                true
+            return true
+        }
+        val ownHost = Uri.parse(Prefs.server(this)).host
+        if (url.host == ownHost) return false
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, url))
+            true
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /** Ab Android 15 liegt der Inhalt hinter Status- und Navigationsleiste. */
+    private fun applyWindowInsets() {
+        if (Build.VERSION.SDK_INT >= 35) {
+            web.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
             }
-            else -> super.onOptionsItemSelected(item)
         }
     }
 
